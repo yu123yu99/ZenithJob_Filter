@@ -66,6 +66,9 @@ function initFlowGuard(ctx) {
               ctx.focusLog(`[FlowGuard] Distraction active. TargetState=${targetState}, CurrentState=${ctx.getCurrentState()}`);
             }
             ctx.setState(targetState);
+            if (targetState === "warning" && typeof ctx.playSound === "function") {
+              ctx.playSound("warning");
+            }
             if (!oldWatchingActive || (isPomodoroFocus && ctx.getCurrentState() !== "warning")) {
               if (isPomodoroFocus && typeof ctx.translate === "function" && typeof ctx.sendToRenderer === "function") {
                 const speechStr = ctx.translate("pomodoroDistractionWarningSpeech") || "";
@@ -85,6 +88,9 @@ function initFlowGuard(ctx) {
               if (isPomodoroFocus) {
                 if (typeof ctx.focusLog === "function") ctx.focusLog(`[FlowGuard] Distraction cleared during Pomodoro Focus. Resetting state to working`);
                 ctx.setState("working");
+                if (typeof ctx.playSound === "function") {
+                  ctx.playSound("powerup");
+                }
                 if (typeof ctx.translate === "function" && typeof ctx.sendToRenderer === "function") {
                   const speechStr = ctx.translate("pomodoroDistractionClearedSpeech") || "";
                   const lines = speechStr.split("|").filter(Boolean);

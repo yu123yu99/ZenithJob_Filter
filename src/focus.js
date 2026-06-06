@@ -1650,8 +1650,11 @@ function focusTerminalWindowLegacy(request, onDone) {
           set pidValue to contents of targetPid
           set pList to every process whose unix id is pidValue
           if (count of pList) > 0 then
-            set frontmost of item 1 of pList to true
-            exit repeat
+            set targetProcess to item 1 of pList
+            if (count of windows of targetProcess) > 0 or (visible of targetProcess) is true then
+              set frontmost of targetProcess to true
+              exit repeat
+            end if
           end if
         end repeat
       end tell`;
@@ -1663,27 +1666,45 @@ function focusTerminalWindowLegacy(request, onDone) {
   }
 
   if (isLinux) {
-    // Linux: try wmctrl (lookup by PID), then xdotool.
+    // Linux: try wmctrl (lookup by PID chain), then xdotool.
     // Missing tools fail quietly so hooks never block the app.
-    const tryXdoTool = () => {
-      execFile("xdotool", ["search", "--pid", String(sourcePid), "windowactivate", "--sync"], {
-        timeout: 1200,
-      }, () => {
+    const pids = [sourcePid];
+    if (Array.isArray(pidChain)) {
+      for (const pid of pidChain) {
+        if (Number.isFinite(pid) && pid > 0 && !pids.includes(pid)) {
+          pids.push(pid);
+        }
+      }
+    }
+
+    const tryXdoTool = (idx) => {
+      if (idx >= pids.length) {
         if (onDone) onDone();
+        return;
+      }
+      execFile("xdotool", ["search", "--pid", String(pids[idx]), "windowactivate", "--sync"], {
+        timeout: 1000,
+      }, (err) => {
+        if (!err) {
+          if (onDone) onDone();
+          return;
+        }
+        tryXdoTool(idx + 1);
       });
     };
+
     execFile("wmctrl", ["-lp"], { timeout: 1000 }, (err, stdout) => {
-      if (err || !stdout) return tryXdoTool();
+      if (err || !stdout) return tryXdoTool(0);
       const lines = String(stdout).split(/\r?\n/);
       const match = lines.find((line) => {
         const parts = line.trim().split(/\s+/);
-        return parts.length >= 3 && Number(parts[2]) === Number(sourcePid);
+        return parts.length >= 3 && pids.includes(Number(parts[2]));
       });
-      if (!match) return tryXdoTool();
+      if (!match) return tryXdoTool(0);
       const winId = match.trim().split(/\s+/)[0];
-      if (!winId) return tryXdoTool();
+      if (!winId) return tryXdoTool(0);
       execFile("wmctrl", ["-i", "-a", winId], { timeout: 1000 }, (activateErr) => {
-        if (activateErr) return tryXdoTool();
+        if (activateErr) return tryXdoTool(0);
         if (onDone) onDone();
       });
     });

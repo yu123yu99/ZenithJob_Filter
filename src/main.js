@@ -1433,6 +1433,7 @@ const _flowGuardCtx = {
   focusLog: (msg) => focusLog(msg),
   getPomodoroState: () => pomodoroTimer ? pomodoroTimer.state : "idle",
   sendToRenderer: (channel, ...args) => sendToRenderer(channel, ...args),
+  playSound: (name) => playSound(name),
 };
 flowGuard = initFlowGuard(_flowGuardCtx);
 
