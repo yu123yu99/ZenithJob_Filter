@@ -1,0 +1,103 @@
+{
+  "_comment": "Clawd Theme Template — copy this folder to {userData}/themes/your-theme-id/ and customize",
+
+  "schemaVersion": 1,
+  "name": "Cyber Peta",
+  "author": "Zenith Assistant",
+  "version": "1.0.0",
+  "description": "A short description of your theme",
+  "_comment_license": "Optional: if you add a license field, treat it as descriptive metadata only. It should describe assets you own and does not grant rights by itself.",
+
+  "viewBox": {
+    "_comment": "Logical canvas in SVG units. All assets should share this aspect ratio.",
+    "x": -15,
+    "y": -25,
+    "width": 45,
+    "height": 45
+  },
+
+  "layout": {
+    "_comment": "Optional but recommended when your visible character height differs a lot from the raw viewBox. contentBox is the character's visible body area in viewBox units.",
+    "contentBox": { "x": -4, "y": -3, "width": 23, "height": 20 },
+    "centerX": 7.5,
+    "baselineY": 17,
+    "visibleHeightRatio": 0.58,
+    "baselineBottomRatio": 0.05
+  },
+
+  "eyeTracking": {
+    "_comment": "Set enabled:true only for states that really need cursor tracking. Only eyeTracking.states entries must be SVG.",
+    "enabled": true,
+    "states": ["idle", "mini-idle"],
+    "eyeRatioX": 0.5,
+    "eyeRatioY": 0.5,
+    "maxOffset": 3,
+    "bodyScale": 0.33,
+    "shadowStretch": 0.15,
+    "shadowShift": 0.3,
+    "ids": {
+      "eyes": "eyes-js",
+      "body": "body-js",
+      "shadow": "shadow-js"
+    },
+    "shadowOrigin": "7.5px 15px"
+  },
+
+  "states": {
+    "idle":         ["idle-follow.svg"],
+    "thinking":     ["thinking.png"],
+    "working":      ["working.png"],
+    "juggling":     ["working.png"],
+    "error":        { "fallbackTo": "attention" },
+    "attention":    ["happy.png"],
+    "notification": { "fallbackTo": "attention" },
+    "sleeping":     ["sleeping.png"]
+  },
+
+  "sleepSequence": {
+    "mode": "direct"
+  },
+
+  "hitBoxes": {
+    "default": { "x": -1, "y": 5, "w": 17, "h": 12 },
+    "sleeping": { "x": -2, "y": 9, "w": 19, "h": 7 }
+  },
+  "sleepingHitboxFiles": ["sleeping.png"],
+
+  "miniMode": {
+    "supported": true,
+    "offsetRatio": 0.486,
+    "states": {
+      "mini-idle": ["mini-idle.svg"],
+      "mini-alert": ["mini-alert.svg"],
+      "mini-happy": ["mini-happy.svg"],
+      "mini-enter": ["mini-enter.svg"],
+      "mini-peek": ["mini-peek.svg"],
+      "mini-working": ["mini-working.svg"],
+      "mini-crabwalk": ["mini-crabwalk.svg"],
+      "mini-enter-sleep": ["mini-enter-sleep.svg"],
+      "mini-sleep": ["mini-sleep.svg"]
+    },
+    "timings": {
+      "minDisplay": {
+        "mini-alert": 4000,
+        "mini-happy": 4000
+      },
+      "autoReturn": {
+        "mini-alert": 4000,
+        "mini-happy": 4000
+      }
+    },
+    "glyphFlips": {
+      "pixel-z": 4,
+      "pixel-z-small": 3
+    }
+  },
+
+  "objectScale": {
+    "widthRatio": 1.9,
+    "heightRatio": 1.3,
+    "offsetX": -0.45,
+    "offsetY": -0.25
+  }
+}
