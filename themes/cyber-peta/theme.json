@@ -105,5 +105,18 @@
     "confirm": "confirm.mp3",
     "warning": "warning.mp3",
     "powerup": "powerup.mp3"
+  },
+  "reactions": {
+    "drag": {
+      "file": "react-drag.svg"
+    },
+    "clickLeft": {
+      "file": "react-poke.svg",
+      "duration": 2000
+    },
+    "clickRight": {
+      "file": "react-poke.svg",
+      "duration": 2000
+    }
   }
 }

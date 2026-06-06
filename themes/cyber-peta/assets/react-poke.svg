@@ -1,0 +1,62 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-15 -25 45 45">
+  <defs>
+    <linearGradient id="cyber-grad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#ff007f" />
+      <stop offset="100%" stop-color="#00ffff" />
+    </linearGradient>
+    <filter id="neon-glow" x="-20%" y="-20%" width="140%" height="140%">
+      <feGaussianBlur stdDeviation="0.8" result="blur" />
+      <feMerge>
+        <feMergeNode in="blur" />
+        <feMergeNode in="SourceGraphic" />
+      </feMerge>
+    </filter>
+    <style>
+      .poke-squish {
+        transform-origin: 7.5px 15px;
+        animation: squish-anim 1.5s ease-out;
+      }
+      @keyframes squish-anim {
+        0% { transform: scale(1, 1); }
+        15% { transform: scale(1.22, 0.75) translateY(1.5px); }
+        35% { transform: scale(0.85, 1.15) translateY(-1.5px); }
+        55% { transform: scale(1.08, 0.92) translateY(0.5px); }
+        75% { transform: scale(0.96, 1.04); }
+        100% { transform: scale(1, 1); }
+      }
+    </style>
+  </defs>
+
+  <!-- Shadow squishes with the body -->
+  <g id="shadow-js" style="transform-origin: 7.5px 15px">
+    <ellipse cx="7.5" cy="16" rx="6" ry="1.5" fill="rgba(0,0,0,0.25)"/>
+  </g>
+
+  <g class="poke-squish">
+    <g id="body-js">
+      <!-- Cyber Antenna -->
+      <rect x="7" y="-6" width="1" height="4" fill="#00ffff" />
+      <circle cx="7.5" cy="-7" r="1.2" fill="#ff007f" filter="url(#neon-glow)" />
+
+      <!-- Spherical cyber body with gradient -->
+      <circle cx="7.5" cy="6" r="8.5" fill="url(#cyber-grad)" stroke="#111111" stroke-width="0.75"/>
+      
+      <!-- Screen face bezel -->
+      <rect x="2.5" y="1" width="10" height="7" rx="1.5" fill="#0b0f19" stroke="#111111" stroke-width="0.5"/>
+
+      <!-- Cyber Feet -->
+      <ellipse cx="4.0" cy="14.5" rx="2" ry="1" fill="#00ffff"/>
+      <ellipse cx="11.0" cy="14.5" rx="2" ry="1" fill="#00ffff"/>
+    </g>
+
+    <!-- Dizzy X eyes -->
+    <g id="eyes-js" stroke="#00ffff" stroke-width="1.2" stroke-linecap="round" filter="url(#neon-glow)">
+      <!-- Left X -->
+      <line x1="3.8" y1="3.3" x2="5.8" y2="5.3" />
+      <line x1="5.8" y1="3.3" x2="3.8" y2="5.3" />
+      <!-- Right X -->
+      <line x1="9.2" y1="3.3" x2="11.2" y2="5.3" />
+      <line x1="11.2" y1="3.3" x2="9.2" y2="5.3" />
+    </g>
+  </g>
+</svg>
