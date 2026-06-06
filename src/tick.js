@@ -214,6 +214,9 @@ function runMainTickOnce() {
 
     if (hasActivity) {
       lastActivityAt = now;
+      if (typeof ctx.recordActivity === "function") {
+        ctx.recordActivity();
+      }
     }
 
     const prefs = ctx.getPrefs ? ctx.getPrefs() : null;

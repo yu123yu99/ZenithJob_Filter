@@ -84,6 +84,8 @@
   const runtime = {
     agentMetadata: null,
     themeList: null,
+    registryThemes: null,
+    themeDownloadPendingId: null,
     codexPetsRefreshPending: false,
     codexPetZipImportPending: false,
     userThemeZipImportPending: false,
@@ -875,6 +877,21 @@
     });
   }
 
+  function fetchRegistryThemes() {
+    if (!window.settingsAPI || typeof window.settingsAPI.listRegistryThemes !== "function") {
+      runtime.registryThemes = [];
+      return Promise.resolve([]);
+    }
+    return window.settingsAPI.listRegistryThemes().then((list) => {
+      runtime.registryThemes = Array.isArray(list) ? list : [];
+      return runtime.registryThemes;
+    }).catch((err) => {
+      console.warn("settings: listRegistryThemes failed", err);
+      runtime.registryThemes = [];
+      return [];
+    });
+  }
+
   function emptyAnimationOverridesData() {
     return { theme: null, assets: [], sections: [], cards: [], sounds: [] };
   }
@@ -1222,6 +1239,7 @@
     handleShortcutRecordKey,
     applyShortcutFailures,
     fetchThemes,
+    fetchRegistryThemes,
     fetchAnimationOverridesData,
     applyAnimationPreviewPoster,
     stopAssetPickerPolling,

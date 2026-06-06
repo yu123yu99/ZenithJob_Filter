@@ -1,0 +1,33 @@
+name: Build
+on:
+  push:
+    branches: [ main ]
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Build Windows
+        run: |
+          npm run fetch:sidecars -- --target windows-x64,windows-arm64
+          node scripts/verify-sidecar-binaries.js prebuild:win:all
+          npx electron-builder --win --publish never
+      - name: Build Mac
+        run: |
+          npm run fetch:sidecars -- --target darwin-x64,darwin-arm64
+          node scripts/verify-sidecar-binaries.js prebuild:mac
+          npx electron-builder --mac --publish never
+      - name: Build Linux
+        run: |
+          npm run fetch:sidecars -- --target linux-x64
+          node scripts/verify-sidecar-binaries.js prebuild:linux
+          npx electron-builder --linux --publish never
+  release:
+    runs-on: ubuntu-latest
+    if: startsWith(github.ref, 'refs/tags/v')
+    steps:
+      - name: Publish Release
+        uses: softprops/action-gh-release@v2
+        with:
+          body_path: docs/releases/release-${{ github.ref_name }}.md
+          draft: true
+          prerelease: ${{ contains(github.ref_name, '-') }}

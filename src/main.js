@@ -2,6 +2,9 @@ const { app, BrowserWindow, screen, ipcMain, globalShortcut, nativeTheme, dialog
 const path = require("path");
 const fs = require("fs");
 const { EventEmitter } = require("events");
+const pomodoroTimer = require("./timer");
+const pomodoroActivityMonitor = require("./activity-monitor");
+
 const {
   applyWindowsAppUserModelId,
   shouldOpenSettingsWindowFromArgv,
@@ -78,13 +81,17 @@ applyWindowsAppUserModelId(app, process.platform);
 
 // ── Windows: AllowSetForegroundWindow via FFI ──
 let _allowSetForeground = null;
+let _getForegroundWindow = null;
+let _setForegroundWindow = null;
 if (isWin) {
   try {
     const koffi = require("koffi");
     const user32 = koffi.load("user32.dll");
     _allowSetForeground = user32.func("bool __stdcall AllowSetForegroundWindow(int dwProcessId)");
+    _getForegroundWindow = user32.func("intptr __stdcall GetForegroundWindow()");
+    _setForegroundWindow = user32.func("bool __stdcall SetForegroundWindow(intptr hWnd)");
   } catch (err) {
-    console.warn("Clawd: koffi/AllowSetForegroundWindow not available:", err.message);
+    console.warn("Clawd: koffi FFI functions not available:", err.message);
   }
 }
 
@@ -817,6 +824,34 @@ function playSound(name) {
   sendToRenderer("play-sound", { url, volume: soundVolume });
 }
 
+function handlePetAction(action) {
+  if (doNotDisturb) return;
+
+  const pomoState = pomodoroTimer ? pomodoroTimer.state : "idle";
+  if (pomoState === "focus") {
+    resetSoundCooldown();
+    const key = action === "pet" ? "pomodoroPetFocusLines" : "pomodoroFeedFocusLines";
+    const lines = translate(key).split("|");
+    const line = lines[Math.floor(Math.random() * lines.length)];
+    sendToRenderer("show-speech", { text: line, action, isFocus: true });
+  } else if (pomoState === "shortBreak" || pomoState === "longBreak") {
+    setState("attention");
+    resetSoundCooldown();
+    playSound("confirm");
+    const key = action === "pet" ? "pomodoroPetBreakLines" : "pomodoroFeedBreakLines";
+    const lines = translate(key).split("|");
+    const line = lines[Math.floor(Math.random() * lines.length)];
+    sendToRenderer("show-speech", { text: line, action });
+  } else {
+    setState("attention");
+    resetSoundCooldown();
+    playSound("confirm");
+    const lines = translate(action === "pet" ? "petLines" : "feedLines").split("|");
+    const line = lines[Math.floor(Math.random() * lines.length)];
+    sendToRenderer("show-speech", { text: line, action });
+  }
+}
+
 function resetSoundCooldown() {
   lastSoundTime = 0;
 }
@@ -1292,6 +1327,7 @@ const _tickCtx = {
   showSystemNotification: (title, body) => showSystemNotification(title, body),
   translate: (key) => translate(key),
   rebuildAllMenus: () => rebuildAllMenus(),
+  recordActivity: () => pomodoroActivityMonitor.recordActivity(),
 };
 const _tick = require("./tick")(_tickCtx);
 requestFastTick = (maxDelay) => _tick.scheduleSoon(maxDelay);
@@ -1329,6 +1365,58 @@ const {
 
 // ── Flow & Boss protection monitor ──
 let lastForegroundWindow = null;
+let lastActiveExternalHwnd = null;
+
+function getHwndFromBuffer(buf) {
+  if (!buf || buf.length === 0) return 0;
+  if (buf.length === 8 && typeof buf.readBigInt64LE === "function") {
+    try {
+      return Number(buf.readBigInt64LE(0));
+    } catch {}
+  }
+  return buf.readInt32LE(0);
+}
+
+function captureLastActiveExternalWindow() {
+  if (!isWin || typeof _getForegroundWindow !== "function") return;
+  try {
+    const fgHwnd = _getForegroundWindow();
+    if (!fgHwnd || fgHwnd === 0) return;
+
+    let isClawd = false;
+    const { BrowserWindow } = require("electron");
+    for (const w of BrowserWindow.getAllWindows()) {
+      if (w && !w.isDestroyed()) {
+        const handle = w.getNativeWindowHandle();
+        const wNum = getHwndFromBuffer(handle);
+        if (wNum && (wNum === fgHwnd || BigInt(wNum) === BigInt(fgHwnd))) {
+          isClawd = true;
+          break;
+        }
+      }
+    }
+
+    if (!isClawd) {
+      lastActiveExternalHwnd = fgHwnd;
+      focusLog(`[FocusCapture] Captured last active external window HWND: ${fgHwnd}`);
+    }
+  } catch (err) {
+    focusLog(`[FocusCapture] Capture failed: ${err.message}`);
+  }
+}
+
+function restoreLastActiveExternalWindow() {
+  if (!isWin || typeof _setForegroundWindow !== "function" || !lastActiveExternalHwnd) return;
+  try {
+    focusLog(`[FocusCapture] Restoring focus to HWND: ${lastActiveExternalHwnd}`);
+    _setForegroundWindow(lastActiveExternalHwnd);
+  } catch (err) {
+    focusLog(`[FocusCapture] Restore failed: ${err.message}`);
+  } finally {
+    lastActiveExternalHwnd = null;
+  }
+}
+
 let flowGuard = null;
 const _flowGuardCtx = {
   getPrefs: () => _settingsController.get("flowGuard"),
@@ -1343,6 +1431,8 @@ const _flowGuardCtx = {
   showSystemNotification: (title, body) => showSystemNotification(title, body),
   translate: (key) => translate(key),
   focusLog: (msg) => focusLog(msg),
+  getPomodoroState: () => pomodoroTimer ? pomodoroTimer.state : "idle",
+  sendToRenderer: (channel, ...args) => sendToRenderer(channel, ...args),
 };
 flowGuard = initFlowGuard(_flowGuardCtx);
 
@@ -2522,6 +2612,7 @@ function showResumeInput(t) {
 }
 
 const _menuCtx = {
+  handlePetAction: (action) => handlePetAction(action),
   get win() { return win; },
   get sessions() { return sessions; },
   get currentSize() { return currentSize; },
@@ -2967,6 +3058,52 @@ registerSessionIpc({
   ackSessionCompletion: (sessionId) => _state.ackSessionCompletion(sessionId),
   setSessionAlias: (payload) => _settingsController.applyCommand("setSessionAlias", payload),
   showDashboard: (options) => showDashboard(options),
+  handlePetAction: (action) => handlePetAction(action),
+  getMoodHistory: () => _settingsController.get("moodHistory") || {},
+  getPomodoroHistory: () => _settingsController.get("pomodoroHistory") || {},
+  submitMood: (mood) => {
+    const res = _settingsController.applyUpdate("moodHistory", mood);
+    const today = (() => {
+      const d = new Date();
+      const year = d.getFullYear();
+      const month = String(d.getMonth() + 1).padStart(2, "0");
+      const day = String(d.getDate()).padStart(2, "0");
+      return `${year}-${month}-${day}`;
+    })();
+    const todayMoodObj = mood[today];
+    let todayMoodVal = null;
+    if (typeof todayMoodObj === "string") {
+      todayMoodVal = todayMoodObj;
+    } else if (todayMoodObj && typeof todayMoodObj === "object") {
+      todayMoodVal = todayMoodObj.mood;
+    }
+    if (todayMoodVal === "sad") {
+      const mailbox = [...(_settingsController.get("mailbox") || [])];
+      const hasMoodLetter = mailbox.some(m => m.type === "mood_cheer" && m.date === today);
+      if (!hasMoodLetter) {
+        mailbox.push({
+          id: `mood_${today}_${Date.now()}`,
+          date: today,
+          title: translate("letterMoodCheerTitle") || "抱抱你，我的朋友",
+          content: translate("letterMoodCheerContent") || "感觉有点低落吗？没关系，休息一下吧，我会一直陪着你。",
+          read: false,
+          type: "mood_cheer"
+        });
+        _settingsController.applyUpdate("mailbox", mailbox);
+      }
+    }
+    return res;
+  },
+  getMailbox: () => _settingsController.get("mailbox") || [],
+  markMailboxRead: (id) => {
+    const mailbox = [...(_settingsController.get("mailbox") || [])];
+    const item = mailbox.find(m => m.id === id);
+    if (item) {
+      item.read = true;
+      _settingsController.applyUpdate("mailbox", mailbox);
+    }
+    return mailbox;
+  },
   setSessionHudPinned: (value) => {
     const result = _settingsController.applyUpdate("sessionHudPinned", !!value);
     if (result && typeof result.then === "function") {
@@ -3096,6 +3233,9 @@ function createWindow() {
         _sessionHud.revealFromPet();
       }
     },
+    handlePetAction: (action) => handlePetAction(action),
+    captureLastActiveExternalWindow: () => captureLastActiveExternalWindow(),
+    restoreLastActiveExternalWindow: () => restoreLastActiveExternalWindow(),
   });
 
   registerPermissionIpc({
@@ -3349,6 +3489,181 @@ if (!gotTheLock) {
       console.warn("Clawd: migration controller init failed:", err && err.message);
     });
     createWindow();
+
+    // ── 初始化番茄工作法与活动监控 ──
+    const pomodoroPrefs = _settingsController.get("pomodoro") || {};
+    pomodoroTimer.init(_stateCtx, pomodoroPrefs);
+    pomodoroActivityMonitor.init(_stateCtx, pomodoroTimer, pomodoroPrefs);
+
+    // 状态与 tick 广播
+    const broadcastPomodoroStatus = () => {
+      const status = pomodoroTimer.getStatus();
+      for (const bw of BrowserWindow.getAllWindows()) {
+        if (!bw.isDestroyed() && bw.webContents && !bw.webContents.isDestroyed()) {
+          bw.webContents.send("pomodoro-status", status);
+        }
+      }
+    };
+
+    pomodoroTimer.on("state-change", (state) => {
+      broadcastPomodoroStatus();
+
+      const currentPomodoroPrefs = _settingsController.get("pomodoro") || {};
+      if (currentPomodoroPrefs.enabled) {
+        if (state === "focus") {
+          updateSession("pomodoro", "working", "PreToolUse", {
+            agentId: "pomodoro",
+            sessionTitle: translate("pomodoroSessionTitleFocus") || "专注中",
+            preserveState: false,
+          });
+        } else if (state === "shortBreak" || state === "longBreak") {
+          const title = state === "shortBreak"
+            ? (translate("pomodoroSessionTitleShortBreak") || "短休息")
+            : (translate("pomodoroSessionTitleLongBreak") || "长休息");
+          updateSession("pomodoro", "juggling", "PostToolUse", {
+            agentId: "pomodoro",
+            sessionTitle: title,
+            preserveState: false,
+          });
+        } else if (state === "paused") {
+          updateSession("pomodoro", "idle", "stale-cleanup", {
+            agentId: "pomodoro",
+            preserveState: false,
+          });
+        } else if (state === "idle") {
+          updateSession("pomodoro", "idle", "SessionEnd", {
+            agentId: "pomodoro",
+          });
+        }
+      }
+    });
+
+    pomodoroTimer.on("tick", (remainingSeconds) => {
+      for (const bw of BrowserWindow.getAllWindows()) {
+        if (!bw.isDestroyed() && bw.webContents && !bw.webContents.isDestroyed()) {
+          bw.webContents.send("pomodoro-tick", remainingSeconds);
+        }
+      }
+    });
+
+    pomodoroTimer.on("count-change", (count) => {
+      for (const bw of BrowserWindow.getAllWindows()) {
+        if (!bw.isDestroyed() && bw.webContents && !bw.webContents.isDestroyed()) {
+          bw.webContents.send("pomodoro-count", count);
+        }
+      }
+    });
+
+    pomodoroTimer.on("period-complete", (completedState) => {
+      const currentPomodoroPrefs = _settingsController.get("pomodoro") || {};
+      if (currentPomodoroPrefs.enabled) {
+        if (completedState === "focus") {
+          playSound("complete");
+          if (typeof flashTaskbar === "function") {
+            flashTaskbar();
+          }
+          // 特殊庆祝状态
+          updateSession("pomodoro", "attention", "Stop", {
+            agentId: "pomodoro",
+            preserveState: false,
+          });
+
+          // 累加今日番茄数
+          const today = (() => {
+            const d = new Date();
+            const year = d.getFullYear();
+            const month = String(d.getMonth() + 1).padStart(2, "0");
+            const day = String(d.getDate()).padStart(2, "0");
+            return `${year}-${month}-${day}`;
+          })();
+          const currentPomoHistory = { ...(_settingsController.get("pomodoroHistory") || {}) };
+          currentPomoHistory[today] = (currentPomoHistory[today] || 0) + 1;
+          _settingsController.applyUpdate("pomodoroHistory", currentPomoHistory);
+
+          if (currentPomoHistory[today] === 4) {
+            const mailbox = [...(_settingsController.get("mailbox") || [])];
+            const hasPomoLetter = mailbox.some(m => m.type === "pomo_milestone" && m.date === today);
+            if (!hasPomoLetter) {
+              mailbox.push({
+                id: `pomo_${today}_${Date.now()}`,
+                date: today,
+                title: translate("letterPomoMilestoneTitle") || "专注里程碑达成",
+                content: translate("letterPomoMilestoneContent") || "今天你已经完成了 4 个番茄钟！真棒！",
+                read: false,
+                type: "pomo_milestone"
+              });
+              _settingsController.applyUpdate("mailbox", mailbox);
+            }
+          }
+
+          const lines = translate("pomodoroFocusCompleteSpeech").split("|");
+          const line = lines[Math.floor(Math.random() * lines.length)];
+          sendToRenderer("show-speech", { text: line });
+        } else {
+          playSound("confirm");
+          const lines = translate("pomodoroBreakCompleteSpeech").split("|");
+          const line = lines[Math.floor(Math.random() * lines.length)];
+          sendToRenderer("show-speech", { text: line });
+        }
+      }
+    });
+
+    // 订阅 pomodoro 设置变更
+    _settingsController.subscribeKey("pomodoro", (value) => {
+      if (value) {
+        pomodoroTimer.updateConfig(value);
+        pomodoroActivityMonitor.updateConfig(value);
+
+        if (!value.enabled) {
+          if (sessions.has("pomodoro")) {
+            updateSession("pomodoro", "idle", "SessionEnd", { agentId: "pomodoro" });
+          }
+        } else {
+          // 重新激活或者应用当前的番茄钟状态到桌宠
+          const curTimerState = pomodoroTimer.state;
+          if (curTimerState === "focus") {
+            updateSession("pomodoro", "working", "PreToolUse", {
+              agentId: "pomodoro",
+              sessionTitle: translate("pomodoroSessionTitleFocus") || "专注中",
+            });
+          } else if (curTimerState === "shortBreak" || curTimerState === "longBreak") {
+            const title = curTimerState === "shortBreak"
+              ? (translate("pomodoroSessionTitleShortBreak") || "短休息")
+              : (translate("pomodoroSessionTitleLongBreak") || "长休息");
+            updateSession("pomodoro", "juggling", "PostToolUse", {
+              agentId: "pomodoro",
+              sessionTitle: title,
+            });
+          }
+        }
+      }
+    });
+
+    // IPC 注册
+    ipcMain.handle("pomodoro:start", () => {
+      pomodoroTimer.start();
+      return pomodoroTimer.getStatus();
+    });
+    ipcMain.handle("pomodoro:pause", () => {
+      pomodoroTimer.pause();
+      return pomodoroTimer.getStatus();
+    });
+    ipcMain.handle("pomodoro:skip", () => {
+      pomodoroTimer.skip();
+      return pomodoroTimer.getStatus();
+    });
+    ipcMain.handle("pomodoro:reset", () => {
+      pomodoroTimer.reset();
+      return pomodoroTimer.getStatus();
+    });
+    ipcMain.handle("pomodoro:reset-all", () => {
+      pomodoroTimer.resetAll();
+      return pomodoroTimer.getStatus();
+    });
+    ipcMain.handle("pomodoro:get-status", () => {
+      return pomodoroTimer.getStatus();
+    });
+
     // macOS: bridge the OS app-hidden state (⌘H / Dock right-click → 隐藏) to the
     // pet. Pet windows are setCanHide:NO, so the OS marks the app hidden but the
     // windows refuse to vanish, and an inactive-app Dock Hide fires no
@@ -3406,6 +3721,8 @@ if (!gotTheLock) {
 
   app.on("before-quit", () => {
     isQuitting = true;
+    try { pomodoroTimer.destroy(); } catch {}
+    try { pomodoroActivityMonitor.destroy(); } catch {}
     try { stopUpdateScheduler(); } catch {}
     releasePowerSaveBlocker();
     flushRuntimeStateToPrefs();

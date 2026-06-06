@@ -693,3 +693,71 @@ test("settings IPC serves agent/about/update/external and remove-theme dialog he
     fs.rmSync(root, { recursive: true, force: true });
   }
 });
+
+test("settings IPC serves registry theme channels with mock registry", async () => {
+  const themeRegistry = require("../src/theme-registry");
+  const originalFetchRegistry = themeRegistry.fetchRegistry;
+  const originalDownloadAndInstallTheme = themeRegistry.downloadAndInstallTheme;
+
+  const mockRegistry = [
+    { id: "calico-online", name: "Calico (Online)", downloadUrl: "https://example.com/calico.zip" },
+    { id: "neko-theme", name: "Neko Theme", downloadUrl: "https://example.com/neko.zip" },
+  ];
+
+  themeRegistry.fetchRegistry = async () => mockRegistry;
+
+  let downloadCalledWith = null;
+  themeRegistry.downloadAndInstallTheme = async (themeId, downloadUrl, options) => {
+    downloadCalledWith = { themeId, downloadUrl, options };
+    return { status: "ok", themeId, name: "Mock Theme" };
+  };
+
+  try {
+    const { ipcMain } = createHarness({
+      themeLoader: {
+        getPreviewSoundUrl: () => null,
+        getSoundOverridesDir: () => null,
+        getSoundUrl: () => null,
+        listThemesWithMetadata: () => [
+          { id: "clawd", name: "Clawd" },
+          { id: "calico-online", name: "Calico (Online)" },
+        ],
+        getThemeMetadata: () => null,
+      },
+    });
+
+    // 1. 测试 list-registry-themes
+    const registryThemes = await ipcMain.invoke("settings:list-registry-themes");
+    assert.strictEqual(registryThemes.length, 2);
+
+    const calico = registryThemes.find((t) => t.id === "calico-online");
+    assert.ok(calico);
+    assert.strictEqual(calico.installed, true); // 因为 listThemesWithMetadata 返回了 calico-online
+
+    const neko = registryThemes.find((t) => t.id === "neko-theme");
+    assert.ok(neko);
+    assert.strictEqual(neko.installed, false); // 本地没有安装
+
+    // 2. 测试 download-registry-theme payload 验证
+    const badResult1 = await ipcMain.invoke("settings:download-registry-theme", null);
+    assert.strictEqual(badResult1.status, "error");
+
+    const badResult2 = await ipcMain.invoke("settings:download-registry-theme", { themeId: "neko-theme" });
+    assert.strictEqual(badResult2.status, "error");
+
+    // 3. 测试 download-registry-theme 正常调用
+    const okResult = await ipcMain.invoke("settings:download-registry-theme", {
+      themeId: "neko-theme",
+      downloadUrl: "https://example.com/neko.zip",
+    });
+    assert.strictEqual(okResult.status, "ok");
+    assert.strictEqual(okResult.themeId, "neko-theme");
+    assert.ok(downloadCalledWith);
+    assert.strictEqual(downloadCalledWith.themeId, "neko-theme");
+    assert.strictEqual(downloadCalledWith.downloadUrl, "https://example.com/neko.zip");
+  } finally {
+    themeRegistry.fetchRegistry = originalFetchRegistry;
+    themeRegistry.downloadAndInstallTheme = originalDownloadAndInstallTheme;
+  }
+});
+

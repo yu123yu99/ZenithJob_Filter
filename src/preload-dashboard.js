@@ -34,4 +34,32 @@ contextBridge.exposeInMainWorld("dashboardAPI", {
     langListeners.add(cb);
     return () => langListeners.delete(cb);
   },
+  pomodoroStart: () => ipcRenderer.invoke("pomodoro:start"),
+  pomodoroPause: () => ipcRenderer.invoke("pomodoro:pause"),
+  pomodoroSkip: () => ipcRenderer.invoke("pomodoro:skip"),
+  pomodoroReset: () => ipcRenderer.invoke("pomodoro:reset"),
+  pomodoroResetAll: () => ipcRenderer.invoke("pomodoro:reset-all"),
+  pomodoroGetStatus: () => ipcRenderer.invoke("pomodoro:get-status"),
+  onPomodoroStatus: (cb) => {
+    const wrapper = (_event, status) => cb(status);
+    ipcRenderer.on("pomodoro-status", wrapper);
+    return () => ipcRenderer.removeListener("pomodoro-status", wrapper);
+  },
+  onPomodoroTick: (cb) => {
+    const wrapper = (_event, remainingSeconds) => cb(remainingSeconds);
+    ipcRenderer.on("pomodoro-tick", wrapper);
+    return () => ipcRenderer.removeListener("pomodoro-tick", wrapper);
+  },
+  onPomodoroCount: (cb) => {
+    const wrapper = (_event, count) => cb(count);
+    ipcRenderer.on("pomodoro-count", wrapper);
+    return () => ipcRenderer.removeListener("pomodoro-count", wrapper);
+  },
+  pet: () => ipcRenderer.send("dashboard:pet"),
+  feed: () => ipcRenderer.send("dashboard:feed"),
+  getMoodHistory: () => ipcRenderer.invoke("dashboard:get-mood-history"),
+  getPomodoroHistory: () => ipcRenderer.invoke("dashboard:get-pomo-history"),
+  submitMood: (mood) => ipcRenderer.invoke("dashboard:submit-mood", mood),
+  getMailbox: () => ipcRenderer.invoke("dashboard:get-mailbox"),
+  markMailboxRead: (id) => ipcRenderer.invoke("dashboard:mark-mailbox-read", id),
 });

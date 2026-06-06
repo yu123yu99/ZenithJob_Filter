@@ -67,6 +67,9 @@ function registerPetInteractionIpc(options = {}) {
     setIdlePaused(false);
     if (isMiniTransitioning()) return;
     sendToRenderer("state-change", getCurrentState(), getCurrentSvg());
+    if (typeof options.restoreLastActiveExternalWindow === "function") {
+      options.restoreLastActiveExternalWindow();
+    }
   });
   on("low-power-idle-paused", (_event, paused) => {
     setLowPowerIdlePaused(!!paused);
@@ -75,11 +78,17 @@ function registerPetInteractionIpc(options = {}) {
   on("drag-lock", (_event, locked) => {
     setDragLocked(!!locked);
     if (locked) {
+      if (typeof options.captureLastActiveExternalWindow === "function") {
+        options.captureLastActiveExternalWindow();
+      }
       setMouseOverPet(true);
       beginDragSnapshot();
     } else {
       clearDragSnapshot();
       syncHitWin();
+      if (typeof options.restoreLastActiveExternalWindow === "function") {
+        options.restoreLastActiveExternalWindow();
+      }
     }
   });
 
@@ -88,7 +97,15 @@ function registerPetInteractionIpc(options = {}) {
   });
   on("end-drag-reaction", () => sendToRenderer("end-drag-reaction"));
   on("play-click-reaction", (_event, svg, duration) => {
+    if (typeof options.captureLastActiveExternalWindow === "function") {
+      options.captureLastActiveExternalWindow();
+    }
     sendToRenderer("play-click-reaction", svg, duration);
+    if (typeof options.restoreLastActiveExternalWindow === "function") {
+      setTimeout(() => {
+        options.restoreLastActiveExternalWindow();
+      }, 50);
+    }
   });
 
   on("drag-end", () => {
@@ -112,6 +129,9 @@ function registerPetInteractionIpc(options = {}) {
     } finally {
       setDragLocked(false);
       clearDragSnapshot();
+      if (typeof options.restoreLastActiveExternalWindow === "function") {
+        options.restoreLastActiveExternalWindow();
+      }
     }
   });
 
@@ -121,6 +141,11 @@ function registerPetInteractionIpc(options = {}) {
 
   on("pet-interaction:reveal-session-hud", () => {
     revealSessionHud();
+  });
+  on("pet-action", (_event, action) => {
+    if (typeof options.handlePetAction === "function") {
+      options.handlePetAction(action);
+    }
   });
 
   on("focus-terminal", () => {

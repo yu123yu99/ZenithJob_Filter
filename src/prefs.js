@@ -38,7 +38,7 @@ const {
 } = require("./bubble-policy");
 const { normalizeSessionAliases } = require("./session-alias");
 
-const CURRENT_VERSION = 9;
+const CURRENT_VERSION = 10;
 
 // ── Schema ──
 // Each field has: type, default OR defaultFactory, optional enum/normalize/validate.
@@ -292,7 +292,39 @@ const SCHEMA = {
     }),
     normalize: normalizeFlowGuard,
   },
+  pomodoro: {
+    type: "object",
+    defaultFactory: () => ({
+      enabled: false,
+      workDurationMin: 25,
+      shortBreakMin: 5,
+      longBreakMin: 15,
+      longBreakInterval: 4,
+      autoStartWork: false,
+      autoStartBreak: false,
+      soundEnabled: true,
+      activityMonitorEnabled: true,
+      activityIdleTimeoutMs: 300000,
+    }),
+    normalize: normalizePomodoro,
+  },
+  moodHistory: {
+    type: "object",
+    defaultFactory: () => ({}),
+    normalize: normalizeMoodHistory,
+  },
+  pomodoroHistory: {
+    type: "object",
+    defaultFactory: () => ({}),
+    normalize: normalizePomodoroHistory,
+  },
+  mailbox: {
+    type: "array",
+    defaultFactory: () => ([]),
+    normalize: normalizeMailbox,
+  },
 };
+
 
 const SCHEMA_KEYS = Object.freeze(Object.keys(SCHEMA));
 
@@ -316,6 +348,9 @@ function isValidValue(field, value) {
   if (field.type === "object") {
     return typeof value === "object" && !Array.isArray(value);
   }
+  if (field.type === "array") {
+    return Array.isArray(value);
+  }
   if (typeof value !== field.type) return false;
   if (field.enum && !field.enum.includes(value)) return false;
   if (typeof field.validate === "function" && !field.validate(value)) return false;
@@ -323,7 +358,7 @@ function isValidValue(field, value) {
 }
 
 // Coerce an arbitrary object into a valid snapshot — drop bad fields, fill
-// missing fields from defaults, run normalize() on objects.
+// missing fields from defaults, run normalize() on objects and arrays.
 function validate(raw) {
   const out = getDefaults();
   if (!raw || typeof raw !== "object") return out;
@@ -331,7 +366,7 @@ function validate(raw) {
     if (!(key in raw)) continue;
     const field = SCHEMA[key];
     let value = raw[key];
-    if (field.type === "object" && typeof field.normalize === "function") {
+    if ((field.type === "object" || field.type === "array") && typeof field.normalize === "function") {
       value = field.normalize(value, out[key]);
     }
     if (isValidValue(field, value)) {
@@ -488,6 +523,12 @@ function migrate(raw) {
     }
     out.version = 9;
   }
+  if (out.version < 10) {
+    if (out.pomodoro === undefined) {
+      out.pomodoro = SCHEMA.pomodoro.defaultFactory();
+    }
+    out.version = 10;
+  }
   if ((typeof out.version === "number" ? out.version : 0) < CURRENT_VERSION) {
     out.version = CURRENT_VERSION;
   }
@@ -503,6 +544,93 @@ function normalizeDismissedUpdateVersions(value) {
   const out = {};
   for (const key of Object.keys(value)) {
     if (typeof key === "string" && key && value[key] === true) out[key] = true;
+  }
+  return out;
+}
+
+function normalizePomodoro(value) {
+  const d = {
+    enabled: false,
+    workDurationMin: 25,
+    shortBreakMin: 5,
+    longBreakMin: 15,
+    longBreakInterval: 4,
+    autoStartWork: false,
+    autoStartBreak: false,
+    soundEnabled: true,
+    activityMonitorEnabled: true,
+    activityIdleTimeoutMs: 300000,
+  };
+  if (!value || typeof value !== "object" || Array.isArray(value)) return d;
+  const out = { ...d };
+  if (typeof value.enabled === "boolean") out.enabled = value.enabled;
+  if (Number.isInteger(value.workDurationMin) && value.workDurationMin >= 1 && value.workDurationMin <= 180) {
+    out.workDurationMin = value.workDurationMin;
+  }
+  if (Number.isInteger(value.shortBreakMin) && value.shortBreakMin >= 1 && value.shortBreakMin <= 60) {
+    out.shortBreakMin = value.shortBreakMin;
+  }
+  if (Number.isInteger(value.longBreakMin) && value.longBreakMin >= 1 && value.longBreakMin <= 120) {
+    out.longBreakMin = value.longBreakMin;
+  }
+  if (Number.isInteger(value.longBreakInterval) && value.longBreakInterval >= 1 && value.longBreakInterval <= 12) {
+    out.longBreakInterval = value.longBreakInterval;
+  }
+  if (typeof value.autoStartWork === "boolean") out.autoStartWork = value.autoStartWork;
+  if (typeof value.autoStartBreak === "boolean") out.autoStartBreak = value.autoStartBreak;
+  if (typeof value.soundEnabled === "boolean") out.soundEnabled = value.soundEnabled;
+  if (typeof value.activityMonitorEnabled === "boolean") out.activityMonitorEnabled = value.activityMonitorEnabled;
+  if (Number.isInteger(value.activityIdleTimeoutMs) && value.activityIdleTimeoutMs >= 30000) {
+    out.activityIdleTimeoutMs = value.activityIdleTimeoutMs;
+  }
+  return out;
+}
+
+function normalizeMoodHistory(value) {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return {};
+  const out = {};
+  for (const date of Object.keys(value)) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) continue;
+    const item = value[date];
+    if (typeof item === "string" && ["happy", "neutral", "sad"].includes(item)) {
+      out[date] = { mood: item, note: "" };
+    } else if (item && typeof item === "object" && ["happy", "neutral", "sad"].includes(item.mood)) {
+      out[date] = {
+        mood: item.mood,
+        note: typeof item.note === "string" ? item.note.slice(0, 100) : "",
+      };
+    }
+  }
+  return out;
+}
+
+function normalizePomodoroHistory(value) {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return {};
+  const out = {};
+  for (const date of Object.keys(value)) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) continue;
+    const count = value[date];
+    if (Number.isInteger(count) && count >= 0) {
+      out[date] = count;
+    }
+  }
+  return out;
+}
+
+function normalizeMailbox(value) {
+  if (!Array.isArray(value)) return [];
+  const out = [];
+  for (const item of value) {
+    if (!item || typeof item !== "object") continue;
+    const id = typeof item.id === "string" ? item.id : String(item.id || "");
+    const date = typeof item.date === "string" ? item.date : "";
+    const title = typeof item.title === "string" ? item.title.slice(0, 100) : "";
+    const content = typeof item.content === "string" ? item.content.slice(0, 2000) : "";
+    const read = !!item.read;
+    const type = typeof item.type === "string" ? item.type : "";
+
+    if (!id || !date) continue;
+    out.push({ id, date, title, content, read, type });
   }
   return out;
 }

@@ -588,6 +588,11 @@ class CodexLogMonitor {
     if (tracked.agentPid && this._isProcessAlive(tracked.agentPid)) {
       return tracked.agentPid;
     }
+    const now = Date.now();
+    if (tracked.lastPidQueryTime && now - tracked.lastPidQueryTime < 10000) {
+      return tracked.agentPid;
+    }
+    tracked.lastPidQueryTime = now;
     const pid = this._findCodexWriterPid(tracked.filePath);
     tracked.agentPid = pid || null;
     return tracked.agentPid;
@@ -602,33 +607,95 @@ class CodexLogMonitor {
     }
   }
 
-  // Linux-only: find codex process that has the rollout file open via /proc
+  // Find codex process that has the rollout file open
   _findCodexWriterPid(filePath) {
-    if (process.platform !== "linux" || !filePath) return null;
-    let procEntries;
-    try {
-      procEntries = fs.readdirSync("/proc", { withFileTypes: true });
-    } catch {
-      return null;
-    }
-    for (const ent of procEntries) {
-      if (!ent.isDirectory() || !/^\d+$/.test(ent.name)) continue;
-      const pid = Number(ent.name);
-      if (!Number.isFinite(pid) || pid <= 1) continue;
-      // Fast prefilter: skip non-codex processes
+    if (!filePath) return null;
+    if (process.platform === "linux") {
+      let procEntries;
       try {
-        const cmd = fs.readFileSync(`/proc/${pid}/cmdline`, "utf8");
-        if (!cmd.includes("codex")) continue;
-      } catch { continue; }
-      let fds;
-      try {
-        fds = fs.readdirSync(`/proc/${pid}/fd`);
-      } catch { continue; }
-      for (const fd of fds) {
+        procEntries = fs.readdirSync("/proc", { withFileTypes: true });
+      } catch {
+        return null;
+      }
+      for (const ent of procEntries) {
+        if (!ent.isDirectory() || !/^\d+$/.test(ent.name)) continue;
+        const pid = Number(ent.name);
+        if (!Number.isFinite(pid) || pid <= 1) continue;
+        // Fast prefilter: skip non-codex processes
         try {
-          const target = fs.readlinkSync(`/proc/${pid}/fd/${fd}`);
-          if (target === filePath) return pid;
-        } catch {}
+          const cmd = fs.readFileSync(`/proc/${pid}/cmdline`, "utf8");
+          if (!cmd.includes("codex")) continue;
+        } catch { continue; }
+        let fds;
+        try {
+          fds = fs.readdirSync(`/proc/${pid}/fd`);
+        } catch { continue; }
+        for (const fd of fds) {
+          try {
+            const target = fs.readlinkSync(`/proc/${pid}/fd/${fd}`);
+            if (target === filePath) return pid;
+          } catch {}
+        }
+      }
+    }
+    if (process.platform === "win32") {
+      try {
+        const { spawnSync } = require("child_process");
+        const base = path.basename(filePath);
+        const cmd = "Get-CimInstance Win32_Process | Where-Object { $_.Name -like '*codex*' -or $_.CommandLine -like '*codex*' } | Select-Object ProcessId, CommandLine, CreationDate | ConvertTo-Json";
+        const result = spawnSync("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", cmd], {
+          encoding: "utf8",
+          timeout: 3000,
+          windowsHide: true,
+        });
+        if (result.status === 0 && result.stdout && result.stdout.trim()) {
+          let processes = [];
+          try {
+            const parsed = JSON.parse(result.stdout.trim());
+            processes = Array.isArray(parsed) ? parsed : [parsed];
+          } catch {
+            return null;
+          }
+
+          const uuid = this._extractSessionId(base);
+          let bestPid = null;
+          let newestTime = 0;
+
+          for (const proc of processes) {
+            if (!proc || !proc.ProcessId) continue;
+            const procId = Number(proc.ProcessId);
+            const cmdLine = String(proc.CommandLine || "");
+
+            if (uuid && cmdLine.includes(uuid)) {
+              return procId;
+            }
+            if (cmdLine.includes(base)) {
+              return procId;
+            }
+
+            let createTime = 0;
+            if (proc.CreationDate) {
+              const dateStr = String(proc.CreationDate);
+              const msMatch = dateStr.match(/\/Date\((\d+)\)\//);
+              if (msMatch) {
+                createTime = Number(msMatch[1]);
+              } else {
+                createTime = Date.parse(dateStr) || 0;
+              }
+            }
+            if (createTime > newestTime) {
+              newestTime = createTime;
+              bestPid = procId;
+            }
+          }
+
+          if (bestPid) return bestPid;
+          if (processes[0] && processes[0].ProcessId) {
+            return Number(processes[0].ProcessId);
+          }
+        }
+      } catch (err) {
+        // Safe fallback on error
       }
     }
     return null;

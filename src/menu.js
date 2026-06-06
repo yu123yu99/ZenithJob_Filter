@@ -143,6 +143,24 @@ module.exports = function initMenu(ctx) {
         label: ctx.doNotDisturb ? t("wake") : t("sleep"),
         click: () => ctx.doNotDisturb ? ctx.disableDoNotDisturb() : ctx.enableDoNotDisturb(),
       },
+      {
+        label: t("petPet"),
+        enabled: !ctx.doNotDisturb,
+        click: () => {
+          if (typeof ctx.handlePetAction === "function") {
+            ctx.handlePetAction("pet");
+          }
+        },
+      },
+      {
+        label: t("feedPet"),
+        enabled: !ctx.doNotDisturb,
+        click: () => {
+          if (typeof ctx.handlePetAction === "function") {
+            ctx.handlePetAction("feed");
+          }
+        },
+      },
       buildMiniModeMenuItem(),
       { type: "separator" },
       buildFlowGuardMenuItem(),
@@ -360,6 +378,24 @@ module.exports = function initMenu(ctx) {
       {
         label: ctx.doNotDisturb ? t("wake") : t("sleep"),
         click: () => ctx.doNotDisturb ? ctx.disableDoNotDisturb() : ctx.enableDoNotDisturb(),
+      },
+      {
+        label: t("petPet"),
+        enabled: !ctx.doNotDisturb,
+        click: () => {
+          if (typeof ctx.handlePetAction === "function") {
+            ctx.handlePetAction("pet");
+          }
+        },
+      },
+      {
+        label: t("feedPet"),
+        enabled: !ctx.doNotDisturb,
+        click: () => {
+          if (typeof ctx.handlePetAction === "function") {
+            ctx.handlePetAction("feed");
+          }
+        },
       },
       { type: "separator" },
       {

@@ -197,6 +197,10 @@ async function downloadHttpsBuffer(rawUrl, options = {}) {
           return;
         }
         chunks.push(chunk);
+        if (contentLength > 0 && typeof options.onProgress === "function") {
+          const percent = Math.min(100, Math.floor((total / contentLength) * 100));
+          options.onProgress(percent);
+        }
       });
       res.on("end", () => resolve(Buffer.concat(chunks, total)));
     });

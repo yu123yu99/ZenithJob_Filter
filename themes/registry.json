@@ -1,0 +1,32 @@
+[
+  {
+    "id": "calico-online",
+    "name": "Calico (Online Registry)",
+    "author": "Clawd Team",
+    "description": "An online version of Calico theme, downloaded from the registry.",
+    "downloadUrl": "https://raw.githubusercontent.com/rullerzhou-afk/clawd-on-desk/main/themes/calico.zip",
+    "previewUrl": "https://raw.githubusercontent.com/rullerzhou-afk/clawd-on-desk/main/themes/calico/preview.png",
+    "version": "1.0.0",
+    "sizeBytes": 1250000,
+    "capabilities": {
+      "idleMode": "animated",
+      "miniMode": true,
+      "sleepMode": "direct"
+    }
+  },
+  {
+    "id": "neko-theme",
+    "name": "Neko Theme (Mock)",
+    "author": "Clawd Community",
+    "description": "A cute Japanese cat mascot with custom notification animations and sounds.",
+    "downloadUrl": "https://raw.githubusercontent.com/rullerzhou-afk/clawd-on-desk/main/themes/neko-theme.zip",
+    "previewUrl": "https://raw.githubusercontent.com/rullerzhou-afk/clawd-on-desk/main/themes/neko-theme/preview.png",
+    "version": "1.0.0",
+    "sizeBytes": 2048000,
+    "capabilities": {
+      "idleMode": "tracked",
+      "miniMode": true,
+      "sleepMode": "direct"
+    }
+  }
+]

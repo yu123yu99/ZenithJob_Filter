@@ -70,6 +70,29 @@ function createHarness(overrides = {}) {
       calls.push(["ackSessionCompletion", sessionId]);
       return true;
     }),
+    handlePetAction: overrides.handlePetAction || ((action) => {
+      calls.push(["handlePetAction", action]);
+    }),
+    getMoodHistory: overrides.getMoodHistory || (() => {
+      calls.push(["getMoodHistory"]);
+      return { "2026-06-07": "😊" };
+    }),
+    getPomodoroHistory: overrides.getPomodoroHistory || (() => {
+      calls.push(["getPomodoroHistory"]);
+      return { "2026-06-07": 5 };
+    }),
+    submitMood: overrides.submitMood || ((mood) => {
+      calls.push(["submitMood", mood]);
+      return { status: "ok" };
+    }),
+    getMailbox: overrides.getMailbox || (() => {
+      calls.push(["getMailbox"]);
+      return [{ id: "letter1" }];
+    }),
+    markMailboxRead: overrides.markMailboxRead || ((id) => {
+      calls.push(["markMailboxRead", id]);
+      return [{ id, read: true }];
+    }),
   });
   return { ipcMain, runtime, calls };
 }
@@ -79,14 +102,21 @@ test("session IPC registers owned channels and disposes them", () => {
 
   assert.deepStrictEqual([...ipcMain.handlers.keys()].sort(), [
     "dashboard:get-i18n",
+    "dashboard:get-mailbox",
+    "dashboard:get-mood-history",
+    "dashboard:get-pomo-history",
     "dashboard:get-snapshot",
     "dashboard:hide-session",
+    "dashboard:mark-mailbox-read",
     "dashboard:set-session-alias",
+    "dashboard:submit-mood",
     "session-hud:get-i18n",
     "session:ack-completion",
   ]);
   assert.deepStrictEqual([...ipcMain.listeners.keys()].sort(), [
+    "dashboard:feed",
     "dashboard:focus-session",
+    "dashboard:pet",
     "session-hud:focus-session",
     "session-hud:open-dashboard",
     "session-hud:set-pinned",
@@ -126,6 +156,11 @@ test("session IPC delegates dashboard and HUD behavior", async () => {
     await ipcMain.invoke("dashboard:set-session-alias", { sessionId: "s1", alias: "Frontend" }),
     { status: "ok", alias: "Frontend" }
   );
+  ipcMain.send("dashboard:pet");
+  ipcMain.send("dashboard:feed");
+  assert.deepStrictEqual(await ipcMain.invoke("dashboard:get-mood-history"), { "2026-06-07": "😊" });
+  assert.deepStrictEqual(await ipcMain.invoke("dashboard:get-pomo-history"), { "2026-06-07": 5 });
+  assert.deepStrictEqual(await ipcMain.invoke("dashboard:submit-mood", "😐"), { status: "ok" });
 
   assert.deepStrictEqual(calls, [
     ["focusSession", "dash-session", { requestSource: "dashboard" }],
@@ -134,6 +169,11 @@ test("session IPC delegates dashboard and HUD behavior", async () => {
     ["setSessionHudPinned", false],
     ["hideSession", "hidden-session"],
     ["setSessionAlias", { sessionId: "s1", alias: "Frontend" }],
+    ["handlePetAction", "pet"],
+    ["handlePetAction", "feed"],
+    ["getMoodHistory"],
+    ["getPomodoroHistory"],
+    ["submitMood", "😐"],
   ]);
 });
 
@@ -248,4 +288,14 @@ test("main forwards dashboard open source options into session IPC", () => {
     true,
     "main.js should preserve dashboard open options when wiring session IPC"
   );
+});
+
+test("session IPC delegates mailbox actions", async () => {
+  const { ipcMain, calls } = createHarness();
+  assert.deepStrictEqual(await ipcMain.invoke("dashboard:get-mailbox"), [{ id: "letter1" }]);
+  assert.deepStrictEqual(await ipcMain.invoke("dashboard:mark-mailbox-read", "letter1"), [{ id: "letter1", read: true }]);
+  assert.deepStrictEqual(calls, [
+    ["getMailbox"],
+    ["markMailboxRead", "letter1"],
+  ]);
 });

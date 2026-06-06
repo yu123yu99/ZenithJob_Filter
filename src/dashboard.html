@@ -351,6 +351,413 @@ button:disabled {
     grid-column: 2;
     justify-content: flex-start;
   }
+  .pomodoro-container {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* ── Pomodoro & Tasks UI ── */
+.pomodoro-container {
+  display: grid;
+  grid-template-columns: 1.2fr 1fr 1fr;
+  gap: 16px;
+  padding: 16px 18px 8px;
+  background: var(--bg);
+  flex: 0 0 auto;
+  border-bottom: 1px solid var(--border);
+}
+
+.interaction-card {
+  padding: 14px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.02);
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+}
+
+.mood-checkin-row {
+  display: flex;
+  justify-content: space-around;
+  margin: 10px 0;
+}
+
+.mood-btn {
+  background: var(--surface-alt);
+  border: 1px solid var(--border);
+  border-radius: 50%;
+  width: 34px;
+  height: 34px;
+  font-size: 18px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: transform 0.2s ease, background 0.2s ease, border-color 0.2s ease;
+  min-width: unset;
+  padding: 0;
+}
+
+.mood-btn:hover {
+  transform: scale(1.15);
+  background: var(--border);
+}
+
+.mood-btn.active {
+  background: var(--accent);
+  border-color: var(--accent);
+  transform: scale(1.1);
+}
+
+.hidden {
+  display: none !important;
+}
+.mood-note-container {
+  margin-top: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.mood-note-input {
+  width: 100%;
+  background: var(--surface-alt);
+  border: 1px solid var(--border);
+  color: var(--text);
+  border-radius: 6px;
+  padding: 6px;
+  font-size: 11px;
+  box-sizing: border-box;
+  outline: none;
+  resize: none;
+}
+.mood-note-input:focus {
+  border-color: var(--accent);
+}
+.mood-submit-btn {
+  height: 24px;
+  font-size: 11px;
+  border-radius: 6px;
+  background: var(--accent);
+  color: #fff;
+  border: none;
+  cursor: pointer;
+  font-weight: 600;
+  transition: opacity 0.2s;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.mood-submit-btn:hover {
+  opacity: 0.9;
+}
+
+.pomodoro-card {
+  padding: 16px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.02);
+  transition: transform 0.2s ease, box-shadow 0.2s ease;
+}
+.pomodoro-card:hover {
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.04);
+}
+
+.pomodoro-status-text {
+  font-size: 12px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--muted);
+  margin-bottom: 4px;
+}
+
+.pomodoro-time {
+  font-size: 38px;
+  font-weight: 800;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  color: var(--text);
+  line-height: 1.1;
+  margin-bottom: 10px;
+  letter-spacing: -0.02em;
+}
+
+.pomodoro-controls {
+  display: flex;
+  gap: 6px;
+  margin-bottom: 10px;
+}
+
+.pomodoro-btn {
+  min-width: 52px;
+  height: 26px;
+  padding: 0 8px;
+  font-size: 11px;
+  border-radius: 6px;
+  font-weight: 700;
+}
+
+.pomodoro-btn-primary {
+  background: var(--accent);
+  color: #ffffff;
+}
+.pomodoro-btn-primary:hover {
+  background: var(--accent-hover);
+}
+
+.pomodoro-btn-secondary {
+  background: var(--surface-alt);
+  color: var(--text);
+  border: 1px solid var(--border);
+}
+.pomodoro-btn-secondary:hover {
+  background: var(--border);
+}
+
+.pomodoro-stats {
+  font-size: 11px;
+  color: var(--subtle);
+  font-weight: 600;
+}
+
+.tasks-card {
+  padding: 14px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.02);
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+}
+
+.tasks-header {
+  font-weight: 700;
+  font-size: 11px;
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  margin-bottom: 8px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.tasks-list {
+  flex: 1;
+  overflow-y: auto;
+  max-height: 80px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-right: 4px;
+}
+.tasks-list::-webkit-scrollbar { width: 4px; }
+.tasks-list::-webkit-scrollbar-track { background: transparent; }
+.tasks-list::-webkit-scrollbar-thumb { background: var(--scroll-thumb); border-radius: 2px; }
+
+.task-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+}
+
+.task-checkbox {
+  width: 13px;
+  height: 13px;
+  cursor: pointer;
+  accent-color: var(--accent);
+}
+
+.task-text {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text);
+}
+.task-item.completed .task-text {
+  text-decoration: line-through;
+  color: var(--subtle);
+}
+
+.task-delete {
+  background: transparent;
+  border: none;
+  color: var(--subtle);
+  cursor: pointer;
+  font-size: 13px;
+  padding: 0 4px;
+  min-width: unset;
+  height: unset;
+}
+.task-delete:hover {
+  color: var(--text);
+}
+
+.tasks-input-row {
+  display: flex;
+  gap: 6px;
+  margin-top: 6px;
+}
+
+.tasks-input {
+  flex: 1;
+  height: 24px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 0 6px;
+  font-size: 11px;
+  background: var(--surface-alt);
+  color: var(--text);
+  outline: none;
+}
+.tasks-input:focus {
+  border-color: var(--accent);
+}
+
+.tasks-add-btn {
+  min-width: 40px;
+  height: 24px;
+  padding: 0 6px;
+  font-size: 11px;
+  border-radius: 6px;
+}
+
+.analytics-container {
+  margin-top: 16px;
+  border-top: 1px solid var(--border);
+  padding-top: 16px;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+}
+
+@media (max-width: 600px) {
+  .analytics-container {
+    grid-template-columns: 1fr;
+  }
+}
+
+.analytics-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.analytics-title {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text);
+  margin: 0;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  text-transform: uppercase;
+}
+
+.mood-timeline {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.mood-timeline-item {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  padding-bottom: 8px;
+  border-bottom: 1px dotted var(--border);
+}
+.mood-timeline-item:last-child {
+  border-bottom: none;
+  padding-bottom: 0;
+}
+
+.timeline-emoji {
+  font-size: 16px;
+  line-height: 1;
+}
+
+.timeline-content {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.timeline-date {
+  font-size: 10px;
+  color: var(--text-muted);
+}
+
+.timeline-note {
+  font-size: 11px;
+  color: var(--text);
+  word-break: break-all;
+}
+
+.chart-wrapper {
+  position: relative;
+  width: 100%;
+  height: 120px;
+}
+.chart-legend {
+  display: flex;
+  gap: 10px;
+  font-size: 10px;
+  color: var(--text-muted);
+  justify-content: flex-end;
+  margin-top: -4px;
+}
+.legend-item {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.legend-color {
+  width: 8px;
+  height: 8px;
+  border-radius: 2px;
+}
+.legend-pomo {
+  background: rgba(234, 179, 8, 0.4);
+}
+.legend-mood {
+  background: var(--accent);
+}
+
+.capsule-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.capsule {
+  background: var(--surface-alt);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 2px 8px;
+  font-size: 10px;
+  color: var(--text-muted);
+}
+.mood-summary-text {
+  font-size: 11px;
+  color: var(--text);
+  background: var(--surface-alt);
+  padding: 6px 10px;
+  border-radius: 8px;
+  border-left: 3px solid var(--accent);
 }
 </style>
 </head>
@@ -362,8 +769,83 @@ button:disabled {
         <span id="count" class="count"></span>
       </div>
     </header>
+    
+    <!-- 番茄钟与任务控制区 -->
+    <div class="pomodoro-container">
+      <div class="pomodoro-card">
+        <div id="pomo-status" class="pomodoro-status-text">FOCUS</div>
+        <div id="pomo-time" class="pomodoro-time">25:00</div>
+        <div class="pomodoro-controls">
+          <button id="pomo-start-btn" class="pomodoro-btn pomodoro-btn-primary">START</button>
+          <button id="pomo-skip-btn" class="pomodoro-btn pomodoro-btn-secondary">SKIP</button>
+          <button id="pomo-reset-btn" class="pomodoro-btn pomodoro-btn-secondary">RESET</button>
+        </div>
+        <div id="pomo-stats" class="pomodoro-stats">Completed: 0</div>
+      </div>
+      
+      <div class="tasks-card">
+        <div class="tasks-header">
+          <span>TODAY'S TASKS</span>
+        </div>
+        <div id="tasks-list" class="tasks-list">
+          <!-- 任务条目将在此动态加载 -->
+        </div>
+        <div class="tasks-input-row">
+          <input type="text" id="task-input" class="tasks-input" placeholder="Add a task..." />
+          <button id="task-add-btn" class="tasks-add-btn">ADD</button>
+        </div>
+      </div>
+      
+      <div class="interaction-card">
+        <div class="tasks-header">
+          <span id="companion-title">COMPANION</span>
+        </div>
+        <div class="mood-checkin-row">
+          <button id="mood-happy-btn" class="mood-btn" title="Good">😊</button>
+          <button id="mood-neutral-btn" class="mood-btn" title="Neutral">😐</button>
+          <button id="mood-sad-btn" class="mood-btn" title="Bad">😢</button>
+        </div>
+        <div id="mood-note-container" class="mood-note-container hidden">
+          <textarea id="mood-note-input" class="mood-note-input" rows="2" placeholder="What's on your mind?"></textarea>
+          <button id="mood-submit-btn" class="mood-submit-btn">OK</button>
+        </div>
+        <div class="interaction-action-row" style="display: flex; gap: 6px; margin-top: 6px;">
+          <button id="pet-btn" class="pomodoro-btn pomodoro-btn-primary" style="flex: 1; min-width: unset; height: 26px; font-size: 11px; border-radius: 6px;">PET</button>
+          <button id="feed-btn" class="pomodoro-btn pomodoro-btn-primary" style="flex: 1; min-width: unset; height: 26px; font-size: 11px; border-radius: 6px;">FEED</button>
+        </div>
+        <div class="interaction-action-row" style="display: flex; gap: 6px; margin-top: 6px;">
+          <button id="mailbox-btn" class="pomodoro-btn pomodoro-btn-secondary" style="flex: 1; min-width: unset; height: 26px; font-size: 11px; border-radius: 6px; display: flex; align-items: center; justify-content: center; gap: 4px; position: relative;">
+            <span>📬</span> <span id="mailbox-btn-text">Mailbox</span>
+            <span id="mailbox-badge" class="hidden" style="position: absolute; top: -4px; right: -4px; width: 8px; height: 8px; border-radius: 50%; background: #ef4444; box-shadow: 0 0 4px rgba(239, 68, 68, 0.6);"></span>
+          </button>
+        </div>
+      </div>
+    </div>
+
     <main id="content" class="content" aria-live="polite"></main>
+    <div id="analytics-container" class="analytics-container"></div>
   </div>
+
+  <!-- Mailbox Modal -->
+  <div id="mailbox-modal" class="hidden" style="position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.45); display: flex; align-items: center; justify-content: center; z-index: 10000; backdrop-filter: blur(4px);">
+    <div style="background: var(--surface); border: 1px solid var(--border); border-radius: 16px; width: 340px; max-height: 80%; padding: 20px; display: flex; flex-direction: column; box-shadow: 0 10px 25px rgba(0,0,0,0.15); position: relative;">
+      <h3 style="margin: 0 0 12px; font-size: 15px; font-weight: 700; display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid var(--border); padding-bottom: 8px; color: var(--text);">
+        <span id="mailbox-modal-title">Mailbox</span>
+        <button id="mailbox-close-btn" style="background: transparent; border: none; color: var(--muted); font-size: 18px; cursor: pointer; min-width: unset; height: unset; padding: 0;">&times;</button>
+      </h3>
+      <div id="mailbox-list" style="flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; padding-right: 2px;">
+        <!-- 信件列表 -->
+      </div>
+      <!-- 信纸展示区 -->
+      <div id="mailbox-letter-view" class="hidden" style="margin-top: 12px; border-top: 1px solid var(--border); padding-top: 12px; display: flex; flex-direction: column; gap: 8px; animation: fadeIn 0.2s ease;">
+        <div id="mailbox-letter-title" style="font-weight: 700; font-size: 13px; color: var(--text);"></div>
+        <div id="mailbox-letter-date" style="font-size: 10px; color: var(--subtle);"></div>
+        <div id="mailbox-letter-content" style="font-size: 12px; line-height: 1.5; color: var(--text); background: var(--surface-alt); padding: 10px; border-radius: 8px; max-height: 120px; overflow-y: auto; white-space: pre-wrap; font-family: inherit;"></div>
+        <button id="mailbox-mark-read-btn" class="pomodoro-btn pomodoro-btn-primary" style="align-self: flex-end; height: 26px; font-size: 11px; border-radius: 6px; min-width: 80px;">Mark Read</button>
+      </div>
+    </div>
+  </div>
+
   <script src="./dashboard-renderer.js"></script>
 </body>
 </html>
