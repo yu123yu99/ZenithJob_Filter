@@ -600,3 +600,74 @@ test("virtual pet play game interactions (dice/rps)", () => {
   assert.ok(["attention", "annoyed", "double"].includes(rpsRes.reaction));
   assert.notStrictEqual(stats.affection, 50);
 });
+
+test("virtual pet respects custom parameters from config", () => {
+  let stats = {
+    hunger: 92,
+    fatigue: 50,
+    affection: 50,
+    lastUpdateAt: Date.now() - 60000 // 1 min elapsed
+  };
+  const mockCtx = {
+    getPrefs: () => ({
+      virtualPetEnabled: true,
+      virtualPetConfig: {
+        starveThreshold: 90,
+        starveAffectionDecayRate: 0.5,
+        feedHungerReduction: 50,
+        eyeExerciseFatigueReduction: 10,
+        eyeExerciseAffectionMultiplier: 2.0,
+        gameWinAffectionReward: 10,
+        gameWinFatigueReduction: 8,
+      },
+      virtualPetStats: stats
+    }),
+    settingsController: {
+      applyUpdate: (key, val) => {
+        if (key === "virtualPetStats") stats = val;
+      }
+    },
+    translate: (k) => k
+  };
+
+  virtualPet.init(mockCtx);
+
+  // 1. 测试自定义饥饿阈值与衰减率 (starveThreshold=90, starveAffectionDecayRate=0.5)
+  // 饥饿度为 92 >= 90，1 分钟应该衰减 0.5 亲密度。加上基础的 affectionDecayRate=0.01，
+  // 总共应该衰减 0.51 亲密度。所以 50 - 0.51 = 49.49
+  stats.lastUpdateAt = Date.now() - 60000;
+  virtualPet.update();
+  assert.ok(Math.abs(stats.affection - 49.49) < 0.01, `expected ~49.49 affection, got ${stats.affection}`);
+
+  // 2. 测试自定义喂食饥饿削减量 (feedHungerReduction=50)
+  // 此时饥饿度为 92，喂食后应当变成 92 - 50 = 42
+  stats.hunger = 92;
+  virtualPet.feed();
+  assert.strictEqual(stats.hunger, 42);
+
+  // 3. 测试眼部练习 (eyeExerciseFatigueReduction=10, eyeExerciseAffectionMultiplier=2.0)
+  // 疲劳 50 - 10 = 40。亲密度增加 config.affectionIncreaseRate (默认5.0) * 2.0 = 10.0
+  stats.fatigue = 50;
+  stats.affection = 50;
+  virtualPet.onEyeExercise("blink");
+  assert.strictEqual(stats.fatigue, 40);
+  assert.strictEqual(stats.affection, 60);
+
+  // 4. 测试小游戏胜负收益自定义 (gameWinAffectionReward=10, gameWinFatigueReduction=8)
+  const originalMathRandom = Math.random;
+  try {
+    let randIdx = 0;
+    Math.random = () => {
+      randIdx++;
+      return randIdx === 1 ? 0.95 : 0.05; // 6 和 1，让用户必赢
+    };
+    stats.affection = 50;
+    stats.fatigue = 50;
+    virtualPet.playGame("dice");
+    // 赢了应该加 10 亲密度，减 8 疲劳值
+    assert.strictEqual(stats.affection, 60);
+    assert.strictEqual(stats.fatigue, 42);
+  } finally {
+    Math.random = originalMathRandom;
+  }
+});

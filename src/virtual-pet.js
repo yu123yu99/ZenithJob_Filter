@@ -68,13 +68,45 @@ class VirtualPet {
   }
 
   getConfig() {
+    const defaults = {
+      hungerDecayRate: 0.5,
+      fatigueIncreaseRate: 1.0,
+      fatigueDecayRate: 2.0,
+      affectionIncreaseRate: 5.0,
+      affectionDecayRate: 0.01,
+      pomodoroFocusFatigueOffset: 20.0,
+      lateNightStartHour: 23,
+      lateNightEndHour: 5,
+      lateNightState: "dozing",
+      lateNightWarningIntervalMs: 900000,
+      doubleClickReaction: "double",
+      customPetLines: "",
+      customFeedLines: "",
+      customLowAffectionLines: "",
+      customHungryLines: "",
+      customExhaustedLines: "",
+      customLateNightLines: "",
+      starveThreshold: 95,
+      starveAffectionDecayRate: 0.1,
+      eyeExerciseFatigueReduction: 3,
+      eyeExerciseAffectionMultiplier: 0.5,
+      feedHungerReduction: 30,
+      sadLetterAffectionThreshold: 10,
+      sadLetterTriggerDurationMs: 1800000,
+      lateNightActiveThresholdMs: 300000,
+      gameWinAffectionReward: 5,
+      gameWinFatigueReduction: 3,
+      gameLoseAffectionReward: 2,
+      gameLoseFatigueIncrease: 1,
+      gameTieAffectionReward: 3,
+    };
     if (!this.ctx || typeof this.ctx.getPrefs !== "function") {
-      return { hungerDecayRate: 0.5, fatigueIncreaseRate: 1.0, fatigueDecayRate: 2.0, affectionIncreaseRate: 5.0 };
+      return defaults;
     }
     const prefs = this.ctx.getPrefs();
     return prefs && prefs.virtualPetConfig
-      ? { ...prefs.virtualPetConfig }
-      : { hungerDecayRate: 0.5, fatigueIncreaseRate: 1.0, fatigueDecayRate: 2.0, affectionIncreaseRate: 5.0 };
+      ? { ...defaults, ...prefs.virtualPetConfig }
+      : defaults;
   }
 
   saveStats(stats) {
@@ -133,8 +165,10 @@ class VirtualPet {
     const oldAffection = stats.affection;
     stats.affection = Math.max(0, stats.affection - elapsedMin * decayRate);
 
-    if (stats.hunger >= 95) {
-      stats.affection = Math.max(0, stats.affection - elapsedMin * 0.1);
+    const starveThres = config.starveThreshold !== undefined ? config.starveThreshold : 95;
+    if (stats.hunger >= starveThres) {
+      const starveRate = config.starveAffectionDecayRate !== undefined ? config.starveAffectionDecayRate : 0.1;
+      stats.affection = Math.max(0, stats.affection - elapsedMin * starveRate);
     }
 
     this.activityCounter = 0;
@@ -152,10 +186,12 @@ class VirtualPet {
     }
 
     // 亲密度低于 10% 信件处理
-    if (stats.affection < 10) {
+    const sadThres = config.sadLetterAffectionThreshold !== undefined ? config.sadLetterAffectionThreshold : 10;
+    const sadDur = config.sadLetterTriggerDurationMs !== undefined ? config.sadLetterTriggerDurationMs : 1800000;
+    if (stats.affection < sadThres) {
       if (!this._lowAffectionStartTime) {
         this._lowAffectionStartTime = Date.now();
-      } else if (Date.now() - this._lowAffectionStartTime >= 1800000) { // 30 分钟
+      } else if (Date.now() - this._lowAffectionStartTime >= sadDur) {
         if (!this._hasSentLowAffectionLetter) {
           this._hasSentLowAffectionLetter = true;
           this._sendLowAffectionLetter();
@@ -172,7 +208,8 @@ class VirtualPet {
     const hour = new Date().getHours();
     const isLateNight = hour >= startHour || hour < endHour;
 
-    if (isLateNight && idleTime < 300000) {
+    const activeThres = config.lateNightActiveThresholdMs !== undefined ? config.lateNightActiveThresholdMs : 300000;
+    if (isLateNight && idleTime < activeThres) {
       const warningInterval = config.lateNightWarningIntervalMs !== undefined ? config.lateNightWarningIntervalMs : 900000;
       if (!this._lastLateNightWarningTime || now - this._lastLateNightWarningTime >= warningInterval) {
         this._lastLateNightWarningTime = now;
@@ -243,7 +280,8 @@ class VirtualPet {
     const stats = this.getStats();
     const config = this.getConfig();
 
-    stats.hunger = Math.max(0, stats.hunger - 30);
+    const feedHungerRed = config.feedHungerReduction !== undefined ? config.feedHungerReduction : 30;
+    stats.hunger = Math.max(0, stats.hunger - feedHungerRed);
     stats.affection = Math.min(100, stats.affection + config.affectionIncreaseRate);
 
     stats.lastUpdateAt = Date.now();
@@ -277,8 +315,10 @@ class VirtualPet {
     const stats = this.getStats();
     const config = this.getConfig();
 
-    stats.fatigue = Math.max(0, stats.fatigue - 3);
-    stats.affection = Math.min(100, stats.affection + config.affectionIncreaseRate * 0.5);
+    const eyeFatigueRed = config.eyeExerciseFatigueReduction !== undefined ? config.eyeExerciseFatigueReduction : 3;
+    const eyeAffectionMult = config.eyeExerciseAffectionMultiplier !== undefined ? config.eyeExerciseAffectionMultiplier : 0.5;
+    stats.fatigue = Math.max(0, stats.fatigue - eyeFatigueRed);
+    stats.affection = Math.min(100, stats.affection + config.affectionIncreaseRate * eyeAffectionMult);
     stats.lastUpdateAt = Date.now();
     this.saveStats(stats);
 
@@ -353,10 +393,17 @@ class VirtualPet {
   playGame(gameType) {
     if (!this.isEnabled()) return null;
     const stats = this.getStats();
+    const config = this.getConfig();
     const translate = this.ctx && typeof this.ctx.translate === "function" ? this.ctx.translate : ((k) => k);
 
     let text = "";
     let reaction = "attention";
+
+    const winAff = config.gameWinAffectionReward !== undefined ? config.gameWinAffectionReward : 5;
+    const winFat = config.gameWinFatigueReduction !== undefined ? config.gameWinFatigueReduction : 3;
+    const loseAff = config.gameLoseAffectionReward !== undefined ? config.gameLoseAffectionReward : 2;
+    const loseFat = config.gameLoseFatigueIncrease !== undefined ? config.gameLoseFatigueIncrease : 1;
+    const tieAff = config.gameTieAffectionReward !== undefined ? config.gameTieAffectionReward : 3;
 
     if (gameType === "dice") {
       const p1 = Math.floor(Math.random() * 6) + 1; // user
@@ -365,19 +412,19 @@ class VirtualPet {
       let baseText = tDice.replace("{p1}", p1).replace("{p2}", p2);
       
       if (p1 > p2) {
-        stats.affection = Math.min(100, stats.affection + 5);
-        stats.fatigue = Math.max(0, stats.fatigue - 3);
+        stats.affection = Math.min(100, stats.affection + winAff);
+        stats.fatigue = Math.max(0, stats.fatigue - winFat);
         const tWin = translate("gameWin") || "主人赢啦！亲密度 +5，疲劳值 -3！";
         text = `${baseText}\n${tWin}`;
         reaction = "double";
       } else if (p1 < p2) {
-        stats.affection = Math.min(100, stats.affection + 2);
-        stats.fatigue = Math.min(100, stats.fatigue + 1);
+        stats.affection = Math.min(100, stats.affection + loseAff);
+        stats.fatigue = Math.min(100, stats.fatigue + loseFat);
         const tLose = translate("gameLose") || "嘿嘿，我赢啦，主人要继续加油哦~ 亲密度 +2，疲劳值 +1！";
         text = `${baseText}\n${tLose}`;
         reaction = "annoyed";
       } else {
-        stats.affection = Math.min(100, stats.affection + 3);
+        stats.affection = Math.min(100, stats.affection + tieAff);
         const tTie = translate("gameTie") || "平局！我们真有默契~ 亲密度 +3！";
         text = `${baseText}\n${tTie}`;
         reaction = "attention";
@@ -394,7 +441,7 @@ class VirtualPet {
       let baseText = tRps.replace("{u}", uSym).replace("{p}", pSym);
 
       if (uChoice === pChoice) {
-        stats.affection = Math.min(100, stats.affection + 3);
+        stats.affection = Math.min(100, stats.affection + tieAff);
         const tTie = translate("gameTie") || "平局！我们真有默契~ 亲密度 +3！";
         text = `${baseText}\n${tTie}`;
         reaction = "attention";
@@ -403,14 +450,14 @@ class VirtualPet {
         (uChoice === "scissors" && pChoice === "paper") ||
         (uChoice === "paper" && pChoice === "rock")
       ) {
-        stats.affection = Math.min(100, stats.affection + 5);
-        stats.fatigue = Math.max(0, stats.fatigue - 3);
+        stats.affection = Math.min(100, stats.affection + winAff);
+        stats.fatigue = Math.max(0, stats.fatigue - winFat);
         const tWin = translate("gameWin") || "主人赢啦！亲密度 +5，疲劳值 -3！";
         text = `${baseText}\n${tWin}`;
         reaction = "double";
       } else {
-        stats.affection = Math.min(100, stats.affection + 2);
-        stats.fatigue = Math.min(100, stats.fatigue + 1);
+        stats.affection = Math.min(100, stats.affection + loseAff);
+        stats.fatigue = Math.min(100, stats.fatigue + loseFat);
         const tLose = translate("gameLose") || "嘿嘿，我赢啦，主人要继续加油哦~ 亲密度 +2，疲劳值 +1！";
         text = `${baseText}\n${tLose}`;
         reaction = "annoyed";
