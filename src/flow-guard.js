@@ -7,7 +7,7 @@ function initFlowGuard(ctx) {
   let isWatchingActive = false;
   let lastDistractionHwnd = null;
   let lastBossKeyTriggeredAt = 0;
- 
+
   function startPoll() {
     if (pollTimer) return;
     const prefs = ctx.getPrefs();
@@ -29,7 +29,7 @@ function initFlowGuard(ctx) {
           stopPoll();
           return;
         }
- 
+
         const fg = await ctx.queryForegroundWindow();
         if (!fg) {
           if (typeof ctx.focusLog === "function") ctx.focusLog("[FlowGuard] Polled foreground window is null");
@@ -39,31 +39,31 @@ function initFlowGuard(ctx) {
           if (typeof ctx.focusLog === "function") ctx.focusLog(`[FlowGuard] Polled foreground window error: ${fg.error}`);
           return;
         }
- 
+
         if (typeof ctx.setLastForegroundWindow === "function") {
           ctx.setLastForegroundWindow(fg);
         }
- 
+
         const proc = String(fg.processName || "").toLowerCase();
         const title = String(fg.title || "");
- 
+
         const isDistractionProc = prefs.distractionProcesses.some((p) =>
           proc.includes(p.toLowerCase())
         );
         const isDistractionTitle = prefs.distractionTitles.some((t) =>
           title.toLowerCase().includes(t.toLowerCase())
         );
- 
+
         if (typeof ctx.focusLog === "function") {
           ctx.focusLog(`[FlowGuard] Polled: proc="${proc}" title="${title}" hwnd="${fg.hwnd}" isDistractionProc=${isDistractionProc} isDistractionTitle=${isDistractionTitle}`);
         }
- 
+
         const isPomodoroFocus = typeof ctx.getPomodoroState === "function" && ctx.getPomodoroState() === "focus";
 
         if (isDistractionProc || isDistractionTitle) {
           lastDistractionHwnd = fg.hwnd || null;
           const targetState = isPomodoroFocus ? "warning" : "watching";
-          
+
           if (!isWatchingActive || ctx.getCurrentState() !== targetState) {
             const oldWatchingActive = isWatchingActive;
             isWatchingActive = true;
@@ -116,7 +116,7 @@ function initFlowGuard(ctx) {
       }
     }, interval);
   }
- 
+
   function stopPoll() {
     if (typeof ctx.focusLog === "function") ctx.focusLog("[FlowGuard] stopPoll() called");
     if (pollTimer) {
@@ -125,7 +125,7 @@ function initFlowGuard(ctx) {
     }
     isWatchingActive = false;
   }
- 
+
   function triggerBossProtection() {
     const now = Date.now();
     const prefs = ctx.getPrefs();
@@ -150,7 +150,7 @@ function initFlowGuard(ctx) {
         ctx.setState(nextState);
       }
     }
- 
+
     try {
       if (typeof ctx.triggerBossProtection === "function") {
         ctx.triggerBossProtection(lastDistractionHwnd);

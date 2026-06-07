@@ -4,11 +4,7 @@
 // 功能 B: 剪贴板监控
 // 监控剪贴板变化，当用户复制代码时触发宠物"搬运"反应。
 
-const POLL_INTERVAL_MS = 2000;
-const DEBOUNCE_MS = 500;
-const CODE_THRESHOLD_BYTES = 80;
-const BURST_COUNT = 3;
-const BURST_WINDOW_MS = 10000;
+const runtimeConfig = require("./runtime-config");
 
 function hashString(str) {
   let h = 0;
@@ -18,8 +14,8 @@ function hashString(str) {
   return h;
 }
 
-function looksLikeCode(text) {
-  if (!text || text.length < CODE_THRESHOLD_BYTES) return false;
+function looksLikeCode(text, codeThresholdChars) {
+  if (!text || text.length < codeThresholdChars) return false;
   const codePatterns = [
     /[{}();]/g,
     /\bfunction\b|\bconst\b|\blet\b|\bvar\b|\bdef\b|\bclass\b/,
@@ -35,6 +31,7 @@ function initClipboardWatcher(ctx) {
   const onClipboardChange = ctx.onClipboardChange;
   const isEnabled = ctx.isEnabled || (() => true);
   const log = ctx.log || (() => {});
+  const config = { ...runtimeConfig.clipboard, ...(ctx.config || {}) };
 
   if (typeof getClipboardText !== "function" || typeof onClipboardChange !== "function") {
     log("[ClipboardWatcher] Missing required ctx methods, skipping init");
@@ -49,12 +46,12 @@ function initClipboardWatcher(ctx) {
   function processChange(text) {
     const now = Date.now();
 
-    changeTimestamps = changeTimestamps.filter((t) => now - t < BURST_WINDOW_MS);
+    changeTimestamps = changeTimestamps.filter((t) => now - t < config.burstWindowMs);
     changeTimestamps.push(now);
 
-    const isBurst = changeTimestamps.length >= BURST_COUNT;
-    const isCode = looksLikeCode(text);
-    const isBig = text.length >= CODE_THRESHOLD_BYTES;
+    const isBurst = changeTimestamps.length >= config.burstCount;
+    const isCode = looksLikeCode(text, config.codeThresholdChars);
+    const isBig = text.length >= config.codeThresholdChars;
 
     let eventType = "copy";
     if (isBurst) eventType = "burst";
@@ -83,13 +80,13 @@ function initClipboardWatcher(ctx) {
     debounceTimer = setTimeout(() => {
       debounceTimer = null;
       processChange(text);
-    }, DEBOUNCE_MS);
+    }, config.debounceMs);
   }
 
   function start() {
     if (pollTimer) return;
     log("[ClipboardWatcher] starting poll");
-    pollTimer = setInterval(poll, POLL_INTERVAL_MS);
+    pollTimer = setInterval(poll, config.pollIntervalMs);
   }
 
   function stop() {

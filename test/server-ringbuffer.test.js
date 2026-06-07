@@ -12,6 +12,8 @@ const {
   getRecentHookEventsFromBuffer,
 } = require("../src/server-hook-events");
 
+const HOOK_TOKEN = "e".repeat(64);
+
 function makeFakeHttp() {
   let capturedHandler = null;
   function createHttpServer(handler) {
@@ -24,10 +26,11 @@ function makeFakeHttp() {
   return { createHttpServer, getHandler: () => capturedHandler };
 }
 
-function makeReq(method, url, body) {
+function makeReq(method, url, body, headers = { "x-clawd-hook-token": HOOK_TOKEN }) {
   const req = new EventEmitter();
   req.method = method;
   req.url = url;
+  req.headers = headers;
   setImmediate(() => {
     if (body != null) req.emit("data", Buffer.from(body));
     req.emit("end");
@@ -80,6 +83,7 @@ function makeCtx(overrides = {}) {
     writeRuntimeConfig: () => true,
     clearRuntimeConfig: () => true,
     readRuntimePort: () => null,
+    hookAuthToken: HOOK_TOKEN,
     STATE_SVGS: {
       idle: "x.svg",
       working: "x.svg",
@@ -122,6 +126,42 @@ function startServer(overrides = {}) {
 }
 
 describe("server hook event ringbuffer", () => {
+  it("keeps the health probe public but rejects unauthenticated mutations", async () => {
+    const { api, handler } = startServer();
+
+    const health = await new Promise((resolve) => {
+      handler(makeReq("GET", "/state", null, {}), makeRes(resolve));
+    });
+    const rejected = await new Promise((resolve) => {
+      handler(makeReq("POST", "/state", "{}", {}), makeRes(resolve));
+    });
+
+    assert.strictEqual(health.statusCode, 200);
+    assert.strictEqual(rejected.statusCode, 401);
+    assert.deepStrictEqual(api.getRecentHookEvents(), []);
+  });
+
+  it("accepts the managed query credential used by native HTTP hooks", async () => {
+    const { handler } = startServer();
+    const response = await new Promise((resolve) => {
+      handler(
+        makeReq(
+          "POST",
+          `/state?clawd_token=${HOOK_TOKEN}`,
+          JSON.stringify({
+            agent_id: "gemini-cli",
+            state: "idle",
+            event: "SessionStart",
+          }),
+          {}
+        ),
+        makeRes(resolve)
+      );
+    });
+
+    assert.strictEqual(response.statusCode, 200);
+  });
+
   it("records /state disabled gate once", async () => {
     const { api, handler } = startServer({
       isAgentEnabled: (agentId) => agentId !== "codex",

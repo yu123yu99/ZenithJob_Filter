@@ -4,7 +4,11 @@ const { describe, it, before, after } = require("node:test");
 const assert = require("node:assert");
 const WebSocket = require("ws");
 const http = require("http");
-const { initMobilePreviewServer, PROTOCOL_VERSION } = require("../src/network/mobile-preview-server");
+const {
+  initMobilePreviewServer,
+  PROTOCOL_VERSION,
+  __test,
+} = require("../src/network/mobile-preview-server");
 
 function waitForMessage(ws, type, timeoutMs = 5000) {
   return new Promise((resolve, reject) => {
@@ -123,6 +127,43 @@ describe("Mobile Preview Server", () => {
     assert.strictEqual(server.PROTOCOL_VERSION, "v1");
   });
 
+  it("writes the LAN token with owner-only permissions", () => {
+    const calls = [];
+    const fsApi = {
+      readFileSync() {
+        const err = new Error("missing");
+        err.code = "ENOENT";
+        throw err;
+      },
+      mkdirSync() {},
+      writeFileSync(filePath, body, options) {
+        calls.push({ type: "write", filePath, body, options });
+      },
+      renameSync(from, to) {
+        calls.push({ type: "rename", from, to });
+      },
+      chmodSync(filePath, mode) {
+        calls.push({ type: "chmod", filePath, mode });
+      },
+      unlinkSync() {},
+    };
+
+    const token = __test.loadOrCreateToken({
+      tokenPath: "/tmp/mobile-token.json",
+      fsApi,
+      cryptoApi: { randomBytes: () => Buffer.alloc(16, 0xab) },
+      platform: "linux",
+    });
+
+    assert.strictEqual(token, "ab".repeat(16));
+    assert.strictEqual(calls[0].options.mode, 0o600);
+    assert.deepStrictEqual(calls.at(-1), {
+      type: "chmod",
+      filePath: "/tmp/mobile-token.json",
+      mode: 0o600,
+    });
+  });
+
   it("starts and listens on a port", () => {
     assert.ok(typeof port === "number" && port >= 23334);
   });
@@ -132,6 +173,8 @@ describe("Mobile Preview Server", () => {
     assert.strictEqual(res.status, 200);
     assert.ok(res.body.includes("Clawd Mobile"));
     assert.ok(res.headers["content-type"].includes("text/html"));
+    assert.match(res.headers["content-security-policy"], /object-src 'none'/);
+    assert.strictEqual(res.headers["x-content-type-options"], "nosniff");
   });
 
   it("serves public connection info without exposing the token", async () => {

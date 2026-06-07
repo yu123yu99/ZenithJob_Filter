@@ -229,6 +229,10 @@ describe("CodeBuddy hook installer", () => {
     assert.strictEqual(__test.isManagedPermissionUrl("http://127.0.0.1:23337/permission"), true);
     assert.strictEqual(__test.isManagedPermissionUrl("http://127.0.0.1:23338/permission"), false);
     assert.strictEqual(__test.isManagedPermissionUrl("http://127.0.0.1:23333/permission?x=1"), false);
+    assert.strictEqual(
+      __test.isManagedPermissionUrl(`http://127.0.0.1:23333/permission?clawd_token=${"a".repeat(64)}`),
+      true
+    );
     assert.strictEqual(__test.isManagedPermissionUrl("http://localhost:23333/permission"), false);
   });
 });

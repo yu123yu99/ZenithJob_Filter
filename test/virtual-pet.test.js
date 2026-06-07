@@ -49,6 +49,42 @@ test("virtual pet offline progression on init", () => {
   assert.ok(Math.abs(committedUpdate.fatigue - 36) < 0.1, `fatigue expected ~36, got ${committedUpdate.fatigue}`);
 });
 
+test("virtual pet offline starvation uses configured threshold and only charges time above it", () => {
+  let committedUpdate = null;
+  const mockCtx = {
+    getPrefs: () => ({
+      virtualPetEnabled: true,
+      virtualPetConfig: {
+        hungerDecayRate: 10,
+        fatigueDecayRate: 0,
+        affectionDecayRate: 0,
+        starveThreshold: 50,
+        starveAffectionDecayRate: 2,
+      },
+      virtualPetStats: {
+        hunger: 40,
+        fatigue: 0,
+        affection: 100,
+        lastUpdateAt: Date.now() - 120000,
+      },
+    }),
+    settingsController: {
+      applyUpdate: (key, val) => {
+        if (key === "virtualPetStats") committedUpdate = val;
+      },
+    },
+  };
+
+  virtualPet.init(mockCtx);
+
+  assert.ok(committedUpdate);
+  assert.ok(Math.abs(committedUpdate.hunger - 60) < 0.2);
+  assert.ok(
+    Math.abs(committedUpdate.affection - 98) < 0.2,
+    `only the second minute should starve, got affection=${committedUpdate.affection}`
+  );
+});
+
 test("virtual pet update cycle", () => {
   let committedUpdate = null;
   const mockCtx = {
@@ -247,7 +283,7 @@ test("virtual pet eye exercise interaction", () => {
 test("virtual pet recordActivity with weight", () => {
   virtualPet.ctx = null;
   virtualPet.activityCounter = 0;
-  
+
   const mockCtx = {
     getPrefs: () => ({
       virtualPetEnabled: true,
@@ -388,7 +424,7 @@ test("virtual pet pomodoro break rate recovery speedup", () => {
   };
 
   virtualPet.init(mockCtx);
-  
+
   // Set pomodoro to break state
   virtualPet.setPomodoroState("shortBreak");
   virtualPet.activityCounter = 0; // idle
@@ -541,7 +577,7 @@ test("virtual pet custom speech lines prioritisation", () => {
   assert.strictEqual(virtualPet.getInteractionLines("feed"), "CUSTOM_FEED_SPEECH");
   assert.strictEqual(virtualPet.getLogicalStateLines("hungry"), "CUSTOM_HUNGRY_SPEECH");
   assert.strictEqual(virtualPet.getLogicalStateLines("exhausted"), "CUSTOM_EXHAUSTED_SPEECH");
-  
+
   // Test fallback when custom lines are empty
   const mockCtxFallback = {
     getPrefs: () => ({
@@ -585,7 +621,7 @@ test("virtual pet play game interactions (dice/rps)", () => {
   assert.ok(diceRes);
   assert.ok(diceRes.text.includes("gameDiceRoll"));
   assert.ok(["attention", "annoyed", "double"].includes(diceRes.reaction));
-  
+
   // Affirm stat updates occurred
   assert.notStrictEqual(stats.affection, 50);
 
@@ -635,8 +671,6 @@ test("virtual pet respects custom parameters from config", () => {
   // 1. 测试自定义饥饿阈值与衰减率 (starveThreshold=90, starveAffectionDecayRate=0.5)
   // 饥饿度为 92 >= 90，1 分钟应该衰减 0.5 亲密度。加上基础的 affectionDecayRate=0.01，
   // 总共应该衰减 0.51 亲密度。所以 50 - 0.51 = 49.49
-  stats.lastUpdateAt = Date.now() - 60000;
-  virtualPet.update();
   assert.ok(Math.abs(stats.affection - 49.49) < 0.01, `expected ~49.49 affection, got ${stats.affection}`);
 
   // 2. 测试自定义喂食饥饿削减量 (feedHungerReduction=50)

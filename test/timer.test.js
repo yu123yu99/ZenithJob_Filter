@@ -55,7 +55,7 @@ describe("Pomodoro Timer", () => {
   it("should tick correctly in focus state", () => {
     timer.start();
     const startSeconds = timer.remainingSeconds;
-    
+
     let tickValue = null;
     timer.once("tick", (s) => {
       tickValue = s;
@@ -88,7 +88,7 @@ describe("Pomodoro Timer", () => {
     timer.completedCount = 3;
     timer.start();
     timer.remainingSeconds = 1;
-    
+
     let periodCompleted = null;
     timer.once("period-complete", (s) => {
       periodCompleted = s;

@@ -25,9 +25,9 @@ Clawd 是一款基于 Electron 开发的跨平台、像素风桌面宠物软件�
 
 Clawd 不仅仅是一个简单的桌面玩具，它是将 AI 开发状态“具象化”的系统。通过捕获复杂的底层运行状态，它在不打扰开发者工作的前提下，让 AI 的思考与工作状态一目了然。
 
-### 1.1 核心能力与 14 种 Agent 集成矩阵
+### 1.1 核心能力与 15 种 Agent 集成矩阵
 
-当前项目原生支持 14 种 AI 编程工具，具备不同的状态上报与交互集成能力：
+当前项目原生支持 15 种 AI 编程工具，具备不同的状态上报与交互集成能力：
 
 | Agent 标识符 | 工具名称 | 集成手段 | 状态同步 | 阻塞式权限气泡 | 终端自动聚焦 | 自动安装与同步 |
 | :--- | :--- | :--- | :---: | :---: | :---: | :---: |
@@ -38,6 +38,7 @@ Clawd 不仅仅是一个简单的桌面玩具，它是将 AI 开发状态“具�
 | `gemini-cli` | Gemini CLI | Command Hook | ✅ | ❌ | ❌ | ✅ |
 | `antigravity-cli`| agy (Antigravity) | Hook-only (config.json) | ✅ | ❌ (agy 原生菜单) | ❌ | ✅ |
 | `kimi-cli` | Kimi Code CLI | Hook-only (config.toml) | ✅ | ✅ | ❌ | ✅ |
+| `qwen-code` | Qwen Code | Command Hook | ✅ | ✅ (Hook stdout) | ✅ (stable PID) | ✅ |
 | `kiro-cli` | Kiro CLI | Config Injection | ✅ | ❌ | ❌ | ✅ (per-agent/clawd) |
 | `codebuddy` | CodeBuddy | Hook (Claude 兼容) | ✅ | ✅ (HTTP) | ❌ | ✅ |
 | `opencode` | opencode | In-process Plugin (Bun) | ✅ | ✅ (Reverse Bridge) | ✅ | ✅ (app.asar.unpacked) |
@@ -53,14 +54,14 @@ Clawd 不仅仅是一个简单的桌面玩具，它是将 AI 开发状态“具�
 项目最近集成了极具趣味性的**虚拟宠物引擎**以及**剪贴板监控**联动功能，使桌宠能够感知主人的开发规律和电脑系统的实时状态。
 
 ### 2.1 剪贴板监控系统 (Clipboard Watcher)
-由 [clipboard-watcher.js](file:///d:/ZenithJob_Filter/src/clipboard-watcher.js) 模块实现：
+由 [clipboard-watcher.js](src/clipboard-watcher.js) 模块实现：
 *   **轮询与消抖**：每 `2000ms` 轮询一次剪贴板，应用 `500ms` 消抖，避免重复检测相同内容。
 *   **启发式代码识别 (`looksLikeCode`)**：当剪贴板内新增文本长度达 `80 字节` 以上，且满足特定的正则模式（包含 `=>`，有缩进，包含 `function/const/let/var/def/class` 等关键字命中的模式数 $\ge 2$）时，判定用户复制了代码。
 *   **动作联动**：成功复制代码时，桌宠在闲置状态下会切换至 `carrying`（搬运）动画，并说出相关台词。
 *   **爆发监控（Burst）**：在 `10000ms` 的窗口期内发生 $\ge 3$ 次剪贴板变化，会判定为剪贴板爆发现象，并向虚拟宠物引擎注入 `clipboardBurst` 系统提示。
 
 ### 2.2 虚拟宠物引擎 (Virtual Pet Engine)
-由 [virtual-pet.js](file:///d:/ZenithJob_Filter/src/virtual-pet.js) 实现，支持三大基础属性及一套状态演变逻辑：
+由 [virtual-pet.js](src/virtual-pet.js) 实现，支持三大基础属性及一套状态演变逻辑：
 *   **饥饿值（Hunger）**：由 `hungerDecayRate` 驱动随时间增长（上限 100）。大于 80 时桌宠呈 `hungry`（饿了）状态，大于 95 时开始随时间额外扣减亲密度。
 *   **疲劳度（Fatigue）**：
     *   当桌宠检测到用户正在活跃输入时，疲劳度由 `fatigueIncreaseRate` 随时间加速增长。
@@ -103,7 +104,7 @@ Clawd 在启动时会在 `127.0.0.1:23333-23337` 范围内自增查找并占用�
 *   `/permission`：接口专门用来挂起阻塞式的权限确认请求。
 
 ### 3.3 状态机优先级与时间线守卫
-由 [state.js](file:///d:/ZenithJob_Filter/src/state.js) 控制。
+由 [state.js](src/state.js) 控制。
 *   **状态优先级排序**：
     $$\text{error (8)} > \text{notification (7)} > \text{sweeping (6)} > \text{attention (5)} > \text{carrying (4)} > \text{working (3)} > \text{thinking (2)} > \text{idle (1)} > \text{sleeping (0)}$$
 *   **最小显示时间**：为了防止多个 Agent 在几毫秒内高频发送事件引发桌宠动画“鬼畜闪烁”，每种状态在切换后都受严格的锁定时长保护（例如：`error` 锁定 5s，`carrying` 3s，`working` 1s）。
@@ -123,7 +124,7 @@ Clawd 在启动时会在 `127.0.0.1:23333-23337` 范围内自增查找并占用�
 ### 4.1 注入机制分类
 
 #### A. Command Hook 机制 (如 Claude Code / Codex / Copilot)
-*   **原理**：Agent 在启动、发送 prompt、准备调用工具时，会拉起用户本地 `settings.json` 或 `hooks.json` 中配置的钩子命令行（如 [hooks/clawd-hook.js](file:///d:/ZenithJob_Filter/hooks/clawd-hook.js)）。
+*   **原理**：Agent 在启动、发送 prompt、准备调用工具时，会拉起用户本地 `settings.json` 或 `hooks.json` 中配置的钩子命令行（如 [hooks/clawd-hook.js](hooks/clawd-hook.js)）。
 *   **数据流**：钩子脚本是一个零依赖的 Node 脚本，从 `stdin` 读取 Agent 发出的 JSON 载荷，解析出 `session_id` 和 `source_pid`，通过 HTTP POST 推送给桌宠后立即退出。
 
 #### B. In-process Plugin 机制 (如 opencode / OpenClaw)
@@ -132,16 +133,16 @@ Clawd 在启动时会在 `127.0.0.1:23333-23337` 范围内自增查找并占用�
 
 #### C. Extension 机制 (如 VS Code Extension / Pi Extension)
 *   **原理**：扩展运行在专有宿主中。
-*   **数据流**：[extensions/vscode/extension.js](file:///d:/ZenithJob_Filter/extensions/vscode/extension.js) 辅助捕获 VS Code terminal 标签页的聚焦和失焦，从而实时告诉桌宠当前处于激活状态的是哪一个 Agent 的终端会话。
+*   **数据流**：[extensions/vscode/extension.js](extensions/vscode/extension.js) 辅助捕获 VS Code terminal 标签页的聚焦和失焦，从而实时告诉桌宠当前处于激活状态的是哪一个 Agent 的终端会话。
 
 ### 4.2 阻塞式权限决策流程
 
 当 Agent 即将执行高危操作（如执行 Shell 命令、改动核心代码）时，如果是支持权限审批的 Agent，会走以下流程：
 
 ```text
-AI Agent 准备调用工具 
+AI Agent 准备调用工具
   --> 发送 POST /permission [tool_name, tool_input]
-  --> Clawd 主进程挂起该 HTTP 连接 
+  --> Clawd 主进程挂起该 HTTP 连接
   --> 创建并弹出 Allow/Deny 确认气泡 (bubble.html)
   --> 用户点击 [Allow/Deny/Always Allow]
   --> 气泡窗口向主进程发送决策
@@ -170,12 +171,12 @@ themes/my-theme/
 ```
 
 ### 5.2 状态回退原则 (Visual Fallback)
-如果用户定义的主题缺失了部分状态资源，[theme-loader.js](file:///d:/ZenithJob_Filter/src/theme-loader.js) 会通过 `VISUAL_FALLBACK_STATES` 自动降级，避免应用崩溃：
+如果用户定义的主题缺失了部分状态资源，[theme-loader.js](src/theme-loader.js) 会通过 `VISUAL_FALLBACK_STATES` 自动降级，避免应用崩溃：
 *   `yawning` / `dozing` / `collapsing` $\rightarrow$ 回退到 `sleeping` 或直接降级到 `idle`。
 *   `carrying` / `sweeping` $\rightarrow$ 降级到 `working`。
 
 ### 5.3 SVG 消毒安全沙箱
-为了防止加载第三方外部主题时遭到 XSS 或恶意代码攻击，所有被加载的主题 SVG 文件在读取后都会经过 [theme-sanitizer.js](file:///d:/ZenithJob_Filter/src/theme-sanitizer.js) 的强力洗白：
+为了防止加载第三方外部主题时遭到 XSS 或恶意代码攻击，所有被加载的主题 SVG 文件在读取后都会经过 [theme-sanitizer.js](src/theme-sanitizer.js) 的强力洗白：
 *   **移除高危元素**：剥离所有 `<script>`、`<style>`（外部链接）和 `<iframe>` 标签。
 *   **过滤高危属性**：清除所有 `on*` 事件监听属性（如 `onload`、`onclick`），清除含有 `javascript:` 伪协议的属性。
 *   **信任沙箱**：唯有被判定为内置受信任主题的文件，才被允许包含 `scriptedSvgFiles` 自定义脚本动画。

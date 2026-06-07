@@ -760,4 +760,3 @@ test("settings IPC serves registry theme channels with mock registry", async () 
     themeRegistry.downloadAndInstallTheme = originalDownloadAndInstallTheme;
   }
 });
-

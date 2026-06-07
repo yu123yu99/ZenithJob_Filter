@@ -458,7 +458,7 @@ async function init() {
 
       const titleSpan = document.createElement("span");
       titleSpan.textContent = item.title;
-      
+
       titleRow.appendChild(titleSpan);
       if (!item.read) {
         const unreadDot = document.createElement("span");
@@ -557,7 +557,7 @@ async function init() {
   function updatePomoUI(status) {
     if (!status) return;
     currentPomoState = status.state;
-    
+
     let stateText = status.state.toUpperCase();
     if (status.state === "shortBreak") {
       stateText = t("pomodoroSessionTitleShortBreak") || "SHORT BREAK";
@@ -570,11 +570,11 @@ async function init() {
     } else if (status.state === "idle") {
       stateText = "IDLE";
     }
-    
+
     pomoStatusEl.textContent = stateText;
     pomoTimeEl.textContent = formatPomoTime(status.remainingSeconds);
     pomoStatsEl.textContent = `${t("completed") || "Completed"}: ${status.completedCount}`;
-    
+
     if (status.state === "focus" || status.state === "shortBreak" || status.state === "longBreak") {
       pomoStartBtn.textContent = "PAUSE";
     } else {
@@ -907,7 +907,7 @@ async function init() {
         <h3 class="analytics-title">
           <span>${t("moodRatioTitle") || "Focus & Vibe (7D)"}</span>
         </h3>
-        
+
         <div class="chart-legend">
           <div class="legend-item">
             <span class="legend-color legend-pomo"></span>
@@ -924,19 +924,19 @@ async function init() {
             <line x1="20" y1="20" x2="330" y2="20" stroke="var(--border)" stroke-width="1" stroke-dasharray="3,3" />
             <line x1="20" y1="60" x2="330" y2="60" stroke="var(--border)" stroke-width="1" stroke-dasharray="3,3" />
             <line x1="20" y1="100" x2="330" y2="100" stroke="var(--border)" stroke-width="1" stroke-dasharray="3,3" />
-            
+
             ${pomoBars.map(bar => `
               <rect x="${bar.x}" y="${bar.y}" width="${bar.width}" height="${bar.height}" rx="3" fill="rgba(234, 179, 8, 0.4)">
                 <title>Completed Pomodoros: ${bar.count}</title>
               </rect>
             `).join("")}
-            
+
             ${pathD ? `<path d="${pathD}" fill="none" stroke="var(--accent)" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" />` : ""}
-            
+
             ${points.map(p => `
               <circle cx="${p.x}" cy="${p.y}" r="3.5" fill="var(--surface)" stroke="var(--accent)" stroke-width="2" />
             `).join("")}
-            
+
             ${scores.map((item, index) => {
               const x = startX + index * gapX;
               const formattedDate = item.date.slice(5);
@@ -980,7 +980,7 @@ async function init() {
     tasks.forEach((task, idx) => {
       const item = document.createElement("div");
       item.className = "task-item" + (task.completed ? " completed" : "");
-      
+
       const checkbox = document.createElement("input");
       checkbox.type = "checkbox";
       checkbox.className = "task-checkbox";
@@ -990,12 +990,12 @@ async function init() {
         item.classList.toggle("completed", task.completed);
         saveTasks();
       });
-      
+
       const textSpan = document.createElement("span");
       textSpan.className = "task-text";
       textSpan.textContent = task.text;
       textSpan.title = task.text;
-      
+
       const delBtn = document.createElement("button");
       delBtn.className = "task-delete";
       delBtn.innerHTML = "&times;";
@@ -1005,7 +1005,7 @@ async function init() {
         saveTasks();
         renderTasks();
       });
-      
+
       item.appendChild(checkbox);
       item.appendChild(textSpan);
       item.appendChild(delBtn);

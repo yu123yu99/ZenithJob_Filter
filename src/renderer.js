@@ -1416,7 +1416,7 @@ if (window.electronAPI && typeof window.electronAPI.onShowSpeech === "function")
       const isFocus = !!payload.isFocus;
       const isWarning = !!payload.isWarning;
       const isEncourage = !!payload.isEncourage;
-      
+
       let count = 5 + Math.floor(Math.random() * 3);
       if (isFocus) count = 4;
       else if (isWarning || isEncourage) count = 5 + Math.floor(Math.random() * 3);
@@ -1443,7 +1443,7 @@ if (window.electronAPI && typeof window.electronAPI.onShowSpeech === "function")
         const rot = -20 + Math.random() * 40;
         heart.style.setProperty("--rot", `${rot}deg`);
         heart.style.animationDelay = `${Math.random() * 0.4}s`;
-        
+
         heartsContainer.appendChild(heart);
 
         // 动画结束后自动移除

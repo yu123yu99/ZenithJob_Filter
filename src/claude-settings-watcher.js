@@ -167,6 +167,9 @@ function createClaudeSettingsWatcher(ctx = {}) {
   const setTimeoutFn = ctx.setTimeout || setTimeout;
   const clearTimeoutFn = ctx.clearTimeout || clearTimeout;
   const nowFn = typeof ctx.now === "function" ? ctx.now : Date.now;
+  const buildPermissionUrlFn = typeof ctx.buildPermissionUrl === "function"
+    ? ctx.buildPermissionUrl
+    : buildPermissionUrl;
   const settingsWatchDebounceMs = Number.isFinite(ctx.settingsWatchDebounceMs) ? ctx.settingsWatchDebounceMs : 1000;
   const settingsWatchRateLimitMs = Number.isFinite(ctx.settingsWatchRateLimitMs) ? ctx.settingsWatchRateLimitMs : 5000;
   const suspiciousShrinkRatio = Number.isFinite(ctx.suspiciousShrinkRatio) ? ctx.suspiciousShrinkRatio : 0.5;
@@ -218,7 +221,7 @@ function createClaudeSettingsWatcher(ctx = {}) {
     try {
       const seedRaw = fsApi.readFileSync(settingsPath, "utf-8");
       const seedPort = typeof ctx.getHookServerPort === "function" ? ctx.getHookServerPort() : null;
-      const seedExpectedPermissionUrl = buildPermissionUrl(seedPort);
+      const seedExpectedPermissionUrl = buildPermissionUrlFn(seedPort);
       if (!settingsNeedClaudeHookResync(seedRaw, seedExpectedPermissionUrl)) {
         lastTrustedSnapshot = takeSnapshot(seedRaw);
       }
@@ -238,7 +241,7 @@ function createClaudeSettingsWatcher(ctx = {}) {
           try {
             const raw = fsApi.readFileSync(settingsPath, "utf-8");
             const port = typeof ctx.getHookServerPort === "function" ? ctx.getHookServerPort() : null;
-            const expectedPermissionUrl = buildPermissionUrl(port);
+            const expectedPermissionUrl = buildPermissionUrlFn(port);
             const currentSnapshot = takeSnapshot(raw);
             if (settingsNeedClaudeHookResync(raw, expectedPermissionUrl)) {
               // Snapshot guard — refuse to resync when settings.json shrank too much,

@@ -35,6 +35,10 @@ const {
 } = require("./remote-ssh-node");
 const { decodeShellBytes } = require("./remote-ssh-decode");
 const { detectRemoteShell } = require("./remote-ssh-shell-detect");
+const {
+  ensureHookAuthToken,
+  normalizeHookAuthToken,
+} = require("../hooks/hook-auth");
 
 // ── Hook files manifest ──
 //
@@ -43,6 +47,7 @@ const { detectRemoteShell } = require("./remote-ssh-shell-detect");
 // the shell array with a strict regex and asserts set equality with this list,
 // so adding a new hook file requires updating both spots intentionally.
 const HOOK_FILES = [
+  "hook-auth.js",
   "server-config.js",
   "json-utils.js",
   "shared-process.js",
@@ -148,6 +153,8 @@ async function deploy({ profile, runtime, deps = {} }) {
   const hooksDir = deps.hooksDir || resolveHooksDir({ isPackaged: deps.isPackaged });
   const detectShellFn = deps.detectRemoteShell || detectRemoteShell;
   const log = deps.log || (() => {});
+  const hookAuthToken = normalizeHookAuthToken(deps.hookAuthToken)
+    || ensureHookAuthToken();
 
   function progress(step, status, message, hint) {
     runtime.emit("progress", {
@@ -168,6 +175,10 @@ async function deploy({ profile, runtime, deps = {} }) {
   if (missing.length > 0) {
     progress("verify", "fail", `Missing local hook files: ${missing.join(", ")}`);
     return { ok: false, step: "verify", message: `Missing files: ${missing.join(", ")}` };
+  }
+  if (!hookAuthToken) {
+    progress("verify", "fail", "Failed to initialize the local hook authentication token");
+    return { ok: false, step: "verify", message: "Hook authentication token unavailable" };
   }
   progress("verify", "ok");
 
@@ -190,11 +201,16 @@ async function deploy({ profile, runtime, deps = {} }) {
   }
   progress("remote-shell", "ok", shell && shell.os ? shell.os : null);
 
-  // 1. mkdir -p ~/.claude/hooks
+  // 1. Create hook directories and synchronize the shared credential.
   progress("mkdir", "start");
   {
-    const args = buildSshArgs(profile).concat(["mkdir -p ~/.claude/hooks"]);
-    const r = await spawnAndWait(spawn, "ssh", args, { runtime });
+    const args = buildSshArgs(profile).concat([
+      "umask 077; mkdir -p ~/.claude/hooks ~/.clawd; cat > ~/.clawd/hook-token; chmod 600 ~/.clawd/hook-token",
+    ]);
+    const r = await spawnAndWait(spawn, "ssh", args, {
+      stdin: `${hookAuthToken}\n`,
+      runtime,
+    });
     if (r.code !== 0) {
       progress("mkdir", "fail", summarizeStderr(r.stderr) || `ssh exited ${formatExit(r)}`);
       return { ok: false, step: "mkdir", message: r.stderr || `ssh exited ${formatExit(r)}` };

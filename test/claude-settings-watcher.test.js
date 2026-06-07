@@ -9,6 +9,11 @@ const {
   createClaudeSettingsWatcher,
 } = require("../src/claude-settings-watcher");
 
+const HOOK_TOKEN = "f".repeat(64);
+const managedPermissionUrl = (port = 23333) => (
+  `http://127.0.0.1:${port}/permission?clawd_token=${HOOK_TOKEN}`
+);
+
 class FakeWatcher extends EventEmitter {
   constructor(callback) {
     super();
@@ -69,7 +74,7 @@ function makeWatcher(overrides = {}) {
       PermissionRequest: [
         {
           matcher: "",
-          hooks: [{ type: "http", url: "http://127.0.0.1:23333/permission", timeout: 600 }],
+          hooks: [{ type: "http", url: managedPermissionUrl(), timeout: 600 }],
         },
       ],
     },
@@ -96,6 +101,7 @@ function makeWatcher(overrides = {}) {
     clearTimeout: timers.clearTimeout,
     now: () => 10000,
     getHookServerPort: () => 23333,
+    buildPermissionUrl: managedPermissionUrl,
     shouldManageClaudeHooks: () => true,
     isAgentEnabled: () => true,
     syncClawdHooks: () => syncCalls.push("claude"),
@@ -114,12 +120,12 @@ function makeWatcher(overrides = {}) {
 
 describe("settingsNeedClaudeHookResync", () => {
   it("returns false for empty or invalid settings content", () => {
-    assert.strictEqual(settingsNeedClaudeHookResync("", "http://127.0.0.1:23333/permission"), false);
-    assert.strictEqual(settingsNeedClaudeHookResync("not json", "http://127.0.0.1:23333/permission"), false);
+    assert.strictEqual(settingsNeedClaudeHookResync("", managedPermissionUrl()), false);
+    assert.strictEqual(settingsNeedClaudeHookResync("not json", managedPermissionUrl()), false);
   });
 
   it("requires both managed command hooks and the expected PermissionRequest URL", () => {
-    const expectedUrl = "http://127.0.0.1:23333/permission";
+    const expectedUrl = managedPermissionUrl();
     const intact = JSON.stringify({
       hooks: {
         Stop: [{ matcher: "", hooks: [{ type: "command", command: "node clawd-hook.js Stop" }] }],
@@ -129,7 +135,7 @@ describe("settingsNeedClaudeHookResync", () => {
     const wrongPermissionPort = JSON.stringify({
       hooks: {
         Stop: [{ matcher: "", hooks: [{ type: "command", command: "node clawd-hook.js Stop" }] }],
-        PermissionRequest: [{ matcher: "", hooks: [{ type: "http", url: "http://127.0.0.1:23335/permission" }] }],
+        PermissionRequest: [{ matcher: "", hooks: [{ type: "http", url: managedPermissionUrl(23335) }] }],
       },
     });
 
@@ -205,7 +211,7 @@ describe("createClaudeSettingsWatcher", () => {
         }],
         PermissionRequest: [{
           matcher: "",
-          hooks: [{ type: "http", url: "http://127.0.0.1:23333/permission", timeout: 600 }],
+          hooks: [{ type: "http", url: managedPermissionUrl(), timeout: 600 }],
         }],
       },
     });
@@ -247,7 +253,7 @@ describe("createClaudeSettingsWatcher — suspicious shrink protection", () => {
       }],
       PermissionRequest: [{
         matcher: "",
-        hooks: [{ type: "http", url: "http://127.0.0.1:23333/permission", timeout: 600 }],
+        hooks: [{ type: "http", url: managedPermissionUrl(), timeout: 600 }],
       }],
     },
   });
@@ -271,7 +277,7 @@ describe("createClaudeSettingsWatcher — suspicious shrink protection", () => {
       }],
       PermissionRequest: [{
         matcher: "",
-        hooks: [{ type: "http", url: "http://127.0.0.1:23333/permission", timeout: 600 }],
+        hooks: [{ type: "http", url: managedPermissionUrl(), timeout: 600 }],
       }],
     },
   });
@@ -299,7 +305,7 @@ describe("createClaudeSettingsWatcher — suspicious shrink protection", () => {
       }],
       PermissionRequest: [{
         matcher: "",
-        hooks: [{ type: "http", url: "http://127.0.0.1:23333/permission", timeout: 600 }],
+        hooks: [{ type: "http", url: managedPermissionUrl(), timeout: 600 }],
       }],
     },
   });
@@ -325,7 +331,7 @@ describe("createClaudeSettingsWatcher — suspicious shrink protection", () => {
       }],
       PermissionRequest: [{
         matcher: "",
-        hooks: [{ type: "http", url: "http://127.0.0.1:23333/permission", timeout: 600 }],
+        hooks: [{ type: "http", url: managedPermissionUrl(), timeout: 600 }],
       }],
     },
   });

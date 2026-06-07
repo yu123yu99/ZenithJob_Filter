@@ -117,7 +117,7 @@
     const run = () => {
       if (sw.classList.contains("pending")) return;
       sw.classList.add("pending");
-      
+
       const currentPomodoro = getPomodoroObj();
       const nextVal = !currentPomodoro[key];
       const nextPomodoro = { ...currentPomodoro, [key]: nextVal };

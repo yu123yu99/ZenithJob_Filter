@@ -39,6 +39,7 @@ import {
 
 const CLAWD_DIR = join(homedir(), ".clawd");
 const RUNTIME_CONFIG_PATH = join(CLAWD_DIR, "runtime.json");
+const HOOK_AUTH_TOKEN_PATH = join(CLAWD_DIR, "hook-token");
 const DEBUG_LOG_PATH = join(CLAWD_DIR, "opencode-plugin.log");
 const SERVER_PORTS = [23333, 23334, 23335, 23336, 23337];
 const STATE_PATH = "/state";
@@ -168,6 +169,15 @@ function readRuntimePort() {
   return null;
 }
 
+function readHookAuthToken() {
+  try {
+    const token = readFileSync(HOOK_AUTH_TOKEN_PATH, "utf8").trim();
+    return /^[a-f0-9]{64}$/i.test(token) ? token.toLowerCase() : null;
+  } catch {
+    return null;
+  }
+}
+
 // Ordered: cached → runtime.json → full scan. Only touches runtime.json when
 // the cache is empty (avoids a sync fs read on every successful POST).
 function getPortCandidates() {
@@ -294,7 +304,12 @@ function postToClawd(urlPath, body, logTag) {
   const payload = JSON.stringify(body);
   const candidates = getPortCandidates();
   const reqId = ++_reqCounter;
+  const hookAuthToken = readHookAuthToken();
   debugLog(`POST[${reqId}] ${logTag} start candidates=[${candidates.join(",")}]`);
+  if (!hookAuthToken) {
+    debugLog(`POST[${reqId}] ${logTag} SKIP missing hook auth token`);
+    return;
+  }
 
   (async () => {
     for (const port of candidates) {
@@ -304,7 +319,10 @@ function postToClawd(urlPath, body, logTag) {
       try {
         const res = await fetch(`http://127.0.0.1:${port}${urlPath}`, {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers: {
+            "Content-Type": "application/json",
+            "x-clawd-hook-token": hookAuthToken,
+          },
           body: payload,
           signal: controller.signal,
         });
@@ -314,7 +332,7 @@ function postToClawd(urlPath, body, logTag) {
         debugLog(`POST[${reqId}] ${logTag} port=${port} status=${res.status} header=${header} elapsed=${elapsed}ms`);
         // Port range is unprivileged so another app could answer — require the
         // Clawd identity header before trusting the response.
-        if (header === "clawd-on-desk") {
+        if (res.ok && header === "clawd-on-desk") {
           _cachedPort = port;
           try { await res.text(); } catch {}
           debugLog(`POST[${reqId}] ${logTag} OK port=${port}`);

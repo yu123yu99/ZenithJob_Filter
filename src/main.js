@@ -1,10 +1,11 @@
-const { app, BrowserWindow, screen, ipcMain, globalShortcut, nativeTheme, dialog, shell, nativeImage, powerSaveBlocker, clipboard } = require("electron");
+const { app, BrowserWindow, screen, ipcMain, globalShortcut, nativeTheme, dialog, shell, nativeImage, powerSaveBlocker, clipboard, net } = require("electron");
 const path = require("path");
 const fs = require("fs");
 const { EventEmitter } = require("events");
 const pomodoroTimer = require("./timer");
 const pomodoroActivityMonitor = require("./activity-monitor");
 const virtualPet = require("./virtual-pet");
+const { createPetRuntime } = require("./pet-runtime");
 
 const {
   applyWindowsAppUserModelId,
@@ -619,6 +620,7 @@ let trayFlashNormalIcon = null;
 let trayFlashHighlightIcon = null;
 let tray = null;
 let contextMenuOwner = null;
+let petRuntime = null;
 // Mirror of _settingsController.get("size") — initialized from disk, kept in
 // sync by the settings subscriber. The legacy S/M/L → P:N migration runs
 // inside createWindow() because it needs the screen API.
@@ -3556,125 +3558,21 @@ if (!gotTheLock) {
     pomodoroTimer.init(_stateCtx, pomodoroPrefs);
     pomodoroActivityMonitor.init(_stateCtx, pomodoroTimer, pomodoroPrefs);
 
-    // ── 初始化虚拟宠物系统 ──
-    virtualPet.init({
-      getPrefs: () => _settingsController.getSnapshot(),
+    petRuntime = createPetRuntime({
+      virtualPet,
       settingsController: _settingsController,
+      state: _state,
+      setState,
       sendToRenderer,
+      sendToHitWin,
       translate,
-    });
-
-    _settingsController.subscribeKey("virtualPetConfig", (config) => {
-      sendToHitWin("hit-state-sync", {
-        virtualPetConfig: config || {},
-      });
-    });
-
-    const virtualPetTimer = setInterval(() => {
-      virtualPet.update();
-
-      // ── 功能 C: 系统状态感知 ──
-      // 每15秒采样一次 CPU 使用率，高负载时给宠物注入提示
-      try {
-        const os = require("os");
-        const cpus = os.cpus();
-        if (cpus && cpus.length > 0) {
-          let totalIdle = 0, totalTick = 0;
-          for (const cpu of cpus) {
-            for (const type of Object.keys(cpu.times)) {
-              totalTick += cpu.times[type];
-            }
-            totalIdle += cpu.times.idle;
-          }
-          const cpuUsage = 1 - totalIdle / totalTick;
-          const isCpuHigh = cpuUsage > 0.85;
-          const previousHints = virtualPet.getSystemHints();
-          virtualPet.injectSystemHint("cpuHigh", isCpuHigh, 20000);
-
-          if (isCpuHigh && !previousHints.cpuHigh) {
-            const prefs = _settingsController.getSnapshot();
-            if (prefs && prefs.virtualPetEnabled) {
-              const curState = _state.getCurrentState();
-              if (curState === "idle" || curState === "hungry" || curState === "exhausted") {
-                const lines = translate("petCpuHighLines") || "CPU在咆哮…好热！|电脑要起飞啦！|感觉脑袋在飞速旋转！|我的天，什么程序这么卡？";
-                const lineArr = lines.split("|").filter(Boolean);
-                const line = lineArr[Math.floor(Math.random() * lineArr.length)];
-                sendToRenderer("show-speech", { text: line, action: "cpuHigh", isWarning: true });
-              }
-            }
-          }
-        }
-      } catch {
-        // os.cpus() 在某些环境下可能失败，静默忽略
-      }
-
-      // ── 功能 C: 网络状态感知 ──
-      try {
-        const { net } = require("electron");
-        const isOnline = net.isOnline();
-        virtualPet.injectSystemHint("networkBusy", !isOnline, 60000);
-      } catch {
-        // 网络检测失败时静默忽略
-      }
-
-      const current = _state.getCurrentState();
-      const resolved = _state.resolveDisplayState();
-
-      // ── 功能 A: 饥饿 / 疲劳状态主动提示气泡 ──
-      // 仅当状态从非提示切换到提示时才弹泡泡，避免重复弹出
-      if ((current === "idle" || current === "hungry" || current === "exhausted")) {
-        if (resolved !== current) {
-          _state.applyState(resolved, _state.getSvgOverride(resolved));
-
-          const prefs = _settingsController.getSnapshot();
-          if (prefs && prefs.virtualPetEnabled) {
-            if (resolved === "hungry" || resolved === "exhausted") {
-              const lines = virtualPet.getLogicalStateLines(resolved) || (resolved === "hungry" ? "好饿啊…|肚子饿了，喂我吧！|我需要补充能量~" : "累了，休息一下吧…|太疲惫了，眼睛好酸~|需要充一下电！");
-              const lineArr = lines.split("|").filter(Boolean);
-              if (lineArr.length > 0) {
-                const line = lineArr[Math.floor(Math.random() * lineArr.length)];
-                sendToRenderer("show-speech", { text: line, action: resolved, isWarning: true });
-              }
-            }
-          }
-        }
-      }
-    }, 15000);
-
-    // ── 功能 B: 剪贴板监控 ──
-    // 监测用户复制的内容，在复制代码/大块内容时触发宠物"搬运"动画
-    const { initClipboardWatcher } = require("./clipboard-watcher");
-    const _clipboardWatcher = initClipboardWatcher({
       getClipboardText: () => {
         try { return clipboard.readText(); } catch { return ""; }
       },
-      isEnabled: () => {
-        const prefs = _settingsController.getSnapshot();
-        return !!(prefs && prefs.virtualPetEnabled);
-      },
-      onClipboardChange: ({ eventType, isCode, isBig }) => {
-        try {
-          // 注入系统提示：剪贴板快速变化
-          if (eventType === "burst") {
-            virtualPet.injectSystemHint("clipboardBurst", true, 15000);
-          }
-          // 触发搬运动画（仅在闲置状态下）
-          const curState = _state.getCurrentState();
-          if (curState === "idle" || curState === "hungry" || curState === "exhausted") {
-            if (isCode || isBig) {
-              setState("carrying");
-              const lines = translate("clipboardCarryLines") || "我帮你搬运了！|复制成功，上路！|代码到手了！";
-              const lineArr = lines.split("|").filter(Boolean);
-              const line = lineArr[Math.floor(Math.random() * lineArr.length)];
-              sendToRenderer("show-speech", { text: line, action: "carry" });
-            }
-          }
-        } catch (err) {
-          focusLog(`[ClipboardWatcher] onClipboardChange error: ${err && err.message}`);
-        }
-      },
-      log: (msg) => focusLog(msg),
+      isOnline: () => net.isOnline(),
+      log: (message) => focusLog(message),
     });
+    petRuntime.start();
 
     // 状态与 tick 广播
     const broadcastPomodoroStatus = () => {
@@ -3963,6 +3861,7 @@ if (!gotTheLock) {
 
   app.on("before-quit", () => {
     isQuitting = true;
+    if (petRuntime) petRuntime.stop();
     try { pomodoroTimer.destroy(); } catch {}
     try { pomodoroActivityMonitor.destroy(); } catch {}
     try { stopUpdateScheduler(); } catch {}

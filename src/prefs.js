@@ -17,7 +17,7 @@
 //   (caller still gets a valid snapshot, but `save()` becomes a no-op via the locked flag).
 
 const fs = require("fs");
-const path = require("path");
+const { atomicWriteFileSync } = require("./atomic-write-file");
 const { isPlainObject } = require("./theme-loader");
 const { normalizeShortcuts, getDefaultShortcuts } = require("./shortcut-actions");
 const { isValidDisplaySnapshot } = require("./work-area");
@@ -1132,12 +1132,10 @@ function load(prefsPath) {
 
 function save(prefsPath, snapshot) {
   const validated = validate(snapshot);
-  // Ensure parent directory exists (Electron userData is normally created by the
-  // framework, but we can't assume it for tests).
-  try {
-    fs.mkdirSync(path.dirname(prefsPath), { recursive: true });
-  } catch {}
-  fs.writeFileSync(prefsPath, JSON.stringify(validated, null, 2));
+  atomicWriteFileSync(prefsPath, JSON.stringify(validated, null, 2), {
+    encoding: "utf8",
+    mode: 0o600,
+  });
 }
 
 module.exports = {

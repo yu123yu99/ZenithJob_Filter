@@ -62,7 +62,7 @@ describe("Activity Monitor", () => {
       activityIdleTimeoutMs: 10000,
     });
     timer.start();
-    
+
     monitor.checkActivity();
     assert.strictEqual(monitor.isAway, false);
     assert.strictEqual(timer.state, "focus");

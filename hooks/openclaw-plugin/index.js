@@ -9,6 +9,7 @@ export const STOP_DEBOUNCE_MS = 1500;
 
 const CLAWD_DIR = join(homedir(), ".clawd");
 const RUNTIME_CONFIG_PATH = join(CLAWD_DIR, "runtime.json");
+const HOOK_AUTH_TOKEN_PATH = join(CLAWD_DIR, "hook-token");
 const DEFAULT_OPENCLAW_STATE_DIR = join(homedir(), ".openclaw");
 const SERVER_PORTS = [23333, 23334, 23335, 23336, 23337];
 const POST_TIMEOUT_MS = 1000;
@@ -27,6 +28,15 @@ const HOOK_NAMES = [
 ];
 
 let cachedPort = null;
+
+function readHookAuthToken() {
+  try {
+    const token = readFileSync(HOOK_AUTH_TOKEN_PATH, "utf8").trim();
+    return /^[a-f0-9]{64}$/i.test(token) ? token.toLowerCase() : null;
+  } catch {
+    return null;
+  }
+}
 
 function readRuntimePort() {
   try {
@@ -338,6 +348,8 @@ export function postStateToClawd(body) {
 }
 
 function postJsonToPort(port, payload) {
+  const hookAuthToken = readHookAuthToken();
+  if (!hookAuthToken) return Promise.resolve(false);
   return new Promise((resolve) => {
     let settled = false;
     const finish = (ok) => {
@@ -353,10 +365,13 @@ function postJsonToPort(port, payload) {
       headers: {
         "Content-Type": "application/json",
         "Content-Length": Buffer.byteLength(payload),
+        "x-clawd-hook-token": hookAuthToken,
       },
       timeout: POST_TIMEOUT_MS,
     }, (res) => {
-      const isClawd = res.headers["x-clawd-server"] === "clawd-on-desk";
+      const isClawd = res.statusCode >= 200
+        && res.statusCode < 300
+        && res.headers["x-clawd-server"] === "clawd-on-desk";
       res.resume();
       res.on("end", () => finish(isClawd));
     });

@@ -17,6 +17,7 @@ const {
 const { clearRemoteNodeCache } = require("../src/remote-ssh-node");
 
 const REPO_ROOT = path.join(__dirname, "..");
+const HOOK_TOKEN = "d".repeat(64);
 
 afterEach(() => {
   clearRemoteNodeCache();
@@ -180,6 +181,40 @@ test("deploy: full happy path emits expected progress sequence", async () => {
     "install-codex:start", "install-codex:ok",
     "install-copilot:start", "install-copilot:ok",
   ]);
+});
+
+test("deploy: writes the local hook token to the remote with owner-only permissions", async () => {
+  const hooksDir = path.join(REPO_ROOT, "hooks");
+  const profile = {
+    id: "p1",
+    host: "user@pi",
+    remoteForwardPort: 23333,
+  };
+  const { spawn, calls } = makeRecordingSpawn([
+    { code: 0 },
+    { code: 0, stdout: nodeProbeStdout() },
+    { code: 0 },
+    { code: 0 },
+    { code: 0 },
+    { code: 0 },
+  ]);
+  const runtime = makeRuntimeStub();
+
+  const result = await deploy({
+    profile,
+    runtime,
+    deps: {
+      spawn,
+      hooksDir,
+      detectRemoteShell: stubPosixShellProbe,
+      hookAuthToken: HOOK_TOKEN,
+    },
+  });
+
+  assert.strictEqual(result.ok, true);
+  assert.strictEqual(calls[0].child._stdin, `${HOOK_TOKEN}\n`);
+  assert.match(calls[0].args.at(-1), /~\/\.clawd\/hook-token/);
+  assert.match(calls[0].args.at(-1), /chmod 600/);
 });
 
 test("deploy: reuses resolved absolute Node path for all remote installers", async () => {

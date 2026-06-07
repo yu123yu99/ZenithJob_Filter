@@ -1,6 +1,6 @@
 {
   "name": "clawd-on-desk",
-  "version": "0.9.0",
+  "version": "0.9.0-rc.1",
   "description": "A desktop pet that reacts to your Claude Code sessions in real-time.",
   "main": "src/main.js",
   "scripts": {
@@ -21,7 +21,9 @@
     "prebuild:mac": "node scripts/verify-sidecar-binaries.js",
     "prebuild:linux": "node scripts/verify-sidecar-binaries.js",
     "prebuild:all": "node scripts/verify-sidecar-binaries.js",
+    "check:syntax": "node scripts/check-js-syntax.js",
     "test": "node test/run-tests.js",
+    "test:coverage": "node test/run-tests.js --coverage",
     "create-theme": "node scripts/create-theme.js",
     "export-agent-icons": "node scripts/export-agent-icons.js",
     "install:claude-hooks": "node hooks/install.js",
@@ -86,7 +88,6 @@
     },
     "win": {
       "icon": "assets/icon.ico",
-      "signAndEditExecutable": false,
       "artifactName": "Clawd-on-Desk-Setup-${version}-${arch}.${ext}",
       "target": [
         {

@@ -9,7 +9,7 @@ class PomodoroTimer extends EventEmitter {
     this.previousState = "idle"; // 用于暂停后恢复
     this.remainingSeconds = 0;
     this.completedCount = 0;
-    
+
     // 配置参数 (从全局 prefs 读取)
     this.workDurationMin = 25;
     this.shortBreakMin = 5;

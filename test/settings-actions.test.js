@@ -1623,11 +1623,11 @@ describe("setThemeSelection command", () => {
       unlockedVariants: ["default", "chill"],
     };
     const { deps } = makeDeps({ snapshot });
-    
+
     // Selecting default should work
     const rDefault = commandRegistry.setThemeSelection({ themeId: "clawd", variantId: "default" }, deps);
     assert.strictEqual(rDefault.status, "ok");
-    
+
     // Selecting chill should work
     const rChill = commandRegistry.setThemeSelection({ themeId: "clawd", variantId: "chill" }, deps);
     assert.strictEqual(rChill.status, "ok");
@@ -1645,7 +1645,7 @@ describe("setThemeSelection command", () => {
       unlockedVariants: ["default"],
     };
     const { deps } = makeDeps({ snapshot });
-    
+
     // Selecting party should work because pet system is disabled
     const rParty = commandRegistry.setThemeSelection({ themeId: "clawd", variantId: "party" }, deps);
     assert.strictEqual(rParty.status, "ok");

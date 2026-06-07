@@ -5,6 +5,16 @@
 // 管理宠物属性（饥饿、疲劳、亲密度）、交互逻辑、状态推导
 // 以及外部系统（剪贴板、硬件状态、眼部健康）的注入接口
 
+function calculateStarveMinutes(startHunger, elapsedMin, config) {
+  const threshold = config.starveThreshold !== undefined ? config.starveThreshold : 95;
+  const hungerRate = config.hungerDecayRate !== undefined ? config.hungerDecayRate : 0.5;
+  if (!Number.isFinite(elapsedMin) || elapsedMin <= 0) return 0;
+  if (startHunger >= threshold) return elapsedMin;
+  if (!Number.isFinite(hungerRate) || hungerRate <= 0) return 0;
+  const minutesUntilThreshold = (threshold - startHunger) / hungerRate;
+  return Math.max(0, elapsedMin - minutesUntilThreshold);
+}
+
 class VirtualPet {
   constructor() {
     this.ctx = null;
@@ -32,6 +42,7 @@ class VirtualPet {
     const elapsedMin = (now - stats.lastUpdateAt) / 60000;
 
     if (elapsedMin > 0 && this.isEnabled()) {
+      const startHunger = stats.hunger;
       const hungerIncrease = elapsedMin * config.hungerDecayRate;
       stats.hunger = Math.min(100, stats.hunger + hungerIncrease);
 
@@ -41,10 +52,11 @@ class VirtualPet {
       const decayRate = config.affectionDecayRate !== undefined ? config.affectionDecayRate : 0.01;
       stats.affection = Math.max(0, stats.affection - elapsedMin * decayRate);
 
-      if (stats.hunger >= 100) {
-        const starveHours = (now - stats.lastUpdateAt) / 3600000;
-        stats.affection = Math.max(0, stats.affection - starveHours * 1.0);
-      }
+      const starveMinutes = calculateStarveMinutes(startHunger, elapsedMin, config);
+      const starveRate = config.starveAffectionDecayRate !== undefined
+        ? config.starveAffectionDecayRate
+        : 0.1;
+      stats.affection = Math.max(0, stats.affection - starveMinutes * starveRate);
 
       stats.lastUpdateAt = now;
       this.saveStats(stats);
@@ -143,6 +155,7 @@ class VirtualPet {
     const elapsedMin = (now - stats.lastUpdateAt) / 60000;
     if (elapsedMin <= 0) return;
 
+    const startHunger = stats.hunger;
     const hungerIncrease = elapsedMin * config.hungerDecayRate;
     stats.hunger = Math.min(100, stats.hunger + hungerIncrease);
 
@@ -165,11 +178,9 @@ class VirtualPet {
     const oldAffection = stats.affection;
     stats.affection = Math.max(0, stats.affection - elapsedMin * decayRate);
 
-    const starveThres = config.starveThreshold !== undefined ? config.starveThreshold : 95;
-    if (stats.hunger >= starveThres) {
-      const starveRate = config.starveAffectionDecayRate !== undefined ? config.starveAffectionDecayRate : 0.1;
-      stats.affection = Math.max(0, stats.affection - elapsedMin * starveRate);
-    }
+    const starveMinutes = calculateStarveMinutes(startHunger, elapsedMin, config);
+    const starveRate = config.starveAffectionDecayRate !== undefined ? config.starveAffectionDecayRate : 0.1;
+    stats.affection = Math.max(0, stats.affection - starveMinutes * starveRate);
 
     this.activityCounter = 0;
     stats.lastUpdateAt = now;
@@ -410,7 +421,7 @@ class VirtualPet {
       const p2 = Math.floor(Math.random() * 6) + 1; // pet
       const tDice = translate("gameDiceRoll") || "我们来投骰子！我投了 {p2} 点，主人投了 {p1} 点！";
       let baseText = tDice.replace("{p1}", p1).replace("{p2}", p2);
-      
+
       if (p1 > p2) {
         stats.affection = Math.min(100, stats.affection + winAff);
         stats.fatigue = Math.max(0, stats.fatigue - winFat);
@@ -434,7 +445,7 @@ class VirtualPet {
       const symbols = { rock: "👊", scissors: "✌", paper: "✋" };
       const uChoice = choices[Math.floor(Math.random() * choices.length)]; // user
       const pChoice = choices[Math.floor(Math.random() * choices.length)]; // pet
-      
+
       const tRps = translate("gameRpsRoll") || "剪刀石头布！我出【{p}】，主人出【{u}】！";
       const uSym = translate(`gameSym_${uChoice}`) || symbols[uChoice];
       const pSym = translate(`gameSym_${pChoice}`) || symbols[pChoice];

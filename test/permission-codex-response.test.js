@@ -108,6 +108,22 @@ function createFakeBubble() {
 }
 
 describe("Codex permission response sanitizer", () => {
+  it("accepts only explicit IPv4 loopback OpenCode bridge URLs", () => {
+    const permission = loadPermissionWithElectron();
+    const parse = permission.__test.parseOpencodeBridgeUrl;
+
+    assert.deepStrictEqual(parse("http://127.0.0.1:43123"), {
+      hostname: "127.0.0.1",
+      port: 43123,
+      path: "/reply",
+    });
+    assert.strictEqual(parse("http://localhost:43123"), null);
+    assert.strictEqual(parse("http://192.168.1.2:43123"), null);
+    assert.strictEqual(parse("https://127.0.0.1:43123"), null);
+    assert.strictEqual(parse("http://user:pass@127.0.0.1:43123"), null);
+    assert.strictEqual(parse("http://127.0.0.1:0"), null);
+  });
+
   it("omits unsupported fail-closed fields instead of setting them to null", () => {
     const permission = loadPermissionWithElectron();
     const body = permission.__test.buildCodexPermissionResponseBody({

@@ -7,7 +7,18 @@ const fs = require("fs");
 const path = require("path");
 const os = require("os");
 const childProcess = require("child_process");
-const { buildPermissionUrl, DEFAULT_SERVER_PORT, PERMISSION_PATH, readRuntimePort, REMOTE_HOOK_HTTP_TIMEOUT_MS, resolveNodeBin, resolveNodeBinAsync, SERVER_PORTS } = require("./server-config");
+const {
+  buildPermissionUrl,
+  DEFAULT_SERVER_PORT,
+  HOOK_AUTH_QUERY_PARAM,
+  normalizeHookAuthToken,
+  PERMISSION_PATH,
+  readRuntimePort,
+  REMOTE_HOOK_HTTP_TIMEOUT_MS,
+  resolveNodeBin,
+  resolveNodeBinAsync,
+  SERVER_PORTS,
+} = require("./server-config");
 const {
   readJsonFile,
   readJsonFileAsync,
@@ -538,10 +549,14 @@ function isClawdPermissionUrl(url) {
   try {
     const parsed = new URL(url);
     const port = Number(parsed.port);
+    const authValues = parsed.searchParams.getAll(HOOK_AUTH_QUERY_PARAM);
+    const hasManagedAuth = authValues.length === 0
+      || (authValues.length === 1 && !!normalizeHookAuthToken(authValues[0]));
     return parsed.protocol === "http:"
       && parsed.hostname === "127.0.0.1"
       && parsed.pathname === HTTP_MARKER
-      && parsed.search === ""
+      && hasManagedAuth
+      && Array.from(parsed.searchParams.keys()).every((key) => key === HOOK_AUTH_QUERY_PARAM)
       && parsed.hash === ""
       && parsed.username === ""
       && parsed.password === ""

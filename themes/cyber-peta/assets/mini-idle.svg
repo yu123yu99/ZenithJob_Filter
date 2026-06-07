@@ -43,7 +43,7 @@
 
         <!-- Spherical cyber body with gradient -->
         <circle cx="7.5" cy="6" r="8.5" fill="url(#cyber-grad)" stroke="#111111" stroke-width="0.75"/>
-        
+
         <!-- Screen face bezel -->
         <rect x="2.5" y="1" width="10" height="7" rx="1.5" fill="#0b0f19" stroke="#111111" stroke-width="0.5"/>
 

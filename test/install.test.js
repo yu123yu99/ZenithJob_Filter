@@ -1133,6 +1133,10 @@ describe("Claude permission hook ownership", () => {
     assert.strictEqual(isClawdPermissionUrl("http://localhost:23333/permission"), false);
     assert.strictEqual(isClawdPermissionUrl("https://127.0.0.1:23333/permission"), false);
     assert.strictEqual(isClawdPermissionUrl("http://127.0.0.1:23333/permission?x=1"), false);
+    assert.strictEqual(
+      isClawdPermissionUrl(`http://127.0.0.1:23333/permission?clawd_token=${"a".repeat(64)}`),
+      true
+    );
     assert.strictEqual(isClawdPermissionUrl("http://127.0.0.1:23333/permission#frag"), false);
     assert.strictEqual(isClawdPermissionUrl("http://user@127.0.0.1:23333/permission"), false);
     assert.strictEqual(isClawdPermissionUrl("http://127.0.0.1/permission"), false);

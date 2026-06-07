@@ -5,6 +5,7 @@ const assert = require("node:assert");
 const { EventEmitter } = require("node:events");
 
 const initServer = require("../src/server");
+const HOOK_TOKEN = "3".repeat(64);
 
 const {
   buildToolInputFingerprint,
@@ -27,6 +28,7 @@ function makeReq(method, url, body) {
   const req = new EventEmitter();
   req.method = method;
   req.url = url;
+  req.headers = { "x-clawd-hook-token": HOOK_TOKEN };
   setImmediate(() => {
     if (body != null) req.emit("data", Buffer.from(body));
     req.emit("end");
@@ -62,6 +64,7 @@ function makeCtx(overrides = {}) {
     writeRuntimeConfig: () => true,
     clearRuntimeConfig: () => true,
     readRuntimePort: () => null,
+    hookAuthToken: HOOK_TOKEN,
     syncClawdHooksImpl: () => {},
     syncGeminiHooksImpl: () => {},
     syncCursorHooksImpl: () => {},

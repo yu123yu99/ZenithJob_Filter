@@ -676,8 +676,8 @@
       btn.type = "button";
       btn.className = "soft-btn accent theme-download-btn";
       if (isPending) btn.classList.add("pending");
-      btn.textContent = isPending 
-        ? t("themeDownloading") 
+      btn.textContent = isPending
+        ? t("themeDownloading")
         : (needsUpdate ? (t("themeDownloadUpdateBtn") || "Update Theme") : t("themeDownloadBtn"));
       btn.disabled = !!runtime.themeDownloadPendingId;
 
@@ -703,20 +703,20 @@
         progressInner.id = `theme-progress-inner-${theme.id}`;
         progressInner.style.height = "100%";
         progressInner.style.background = "var(--accent)";
-        
+
         const currentPercent = (runtime.themeDownloadProgress && runtime.themeDownloadProgress[theme.id]) || 0;
         progressInner.style.width = `${currentPercent}%`;
         progressInner.style.transition = "width 0.2s ease";
 
         progressContainer.appendChild(progressInner);
-        
+
         const progressText = document.createElement("span");
         progressText.id = `theme-progress-text-${theme.id}`;
         progressText.style.fontSize = "10px";
         progressText.style.color = "var(--muted)";
         progressText.style.marginLeft = "8px";
         progressText.textContent = `${currentPercent}%`;
-        
+
         footer.appendChild(progressContainer);
         footer.appendChild(progressText);
         footer.style.flexWrap = "wrap";
@@ -742,7 +742,7 @@
           return null;
         }
 
-        const successMsg = isUpdate 
+        const successMsg = isUpdate
           ? (t("themeUpdateSuccess") || "Theme updated successfully!")
           : (t("toastThemeDownloaded") || "Theme downloaded and installed!");
         ops.showToast(successMsg);
@@ -778,7 +778,7 @@
           runtime.themeDownloadProgress = {};
         }
         runtime.themeDownloadProgress[themeId] = percent;
-        
+
         const progressEl = document.getElementById(`theme-progress-inner-${themeId}`);
         const progressText = document.getElementById(`theme-progress-text-${themeId}`);
         if (progressEl) {

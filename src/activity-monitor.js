@@ -32,10 +32,10 @@ class ActivityMonitor {
     if (!prefs) return;
     this.enabled = typeof prefs.activityMonitorEnabled === "boolean" ? prefs.activityMonitorEnabled : this.enabled;
     this.idleTimeoutMs = typeof prefs.activityIdleTimeoutMs === "number" ? prefs.activityIdleTimeoutMs : this.idleTimeoutMs;
-    
+
     const oldInterval = this.activityCheckIntervalMs;
     this.activityCheckIntervalMs = typeof prefs.activityCheckIntervalMs === "number" ? prefs.activityCheckIntervalMs : 5000;
-    
+
     if (oldInterval !== undefined && oldInterval !== this.activityCheckIntervalMs && this.ctx) {
       this.startInterval();
     }
