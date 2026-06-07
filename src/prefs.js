@@ -289,6 +289,9 @@ const SCHEMA = {
       activeThresholdMs: 300000,
       exhaustedThresholdMs: 2700000,
       stretchDurationMs: 120000,
+      pollIntervalMs: 2000,
+      bossKeyIgnoreDurationMs: 3000,
+      bossKeyDebounceMs: 1000,
     }),
     normalize: normalizeFlowGuard,
   },
@@ -305,6 +308,7 @@ const SCHEMA = {
       soundEnabled: true,
       activityMonitorEnabled: true,
       activityIdleTimeoutMs: 300000,
+      activityCheckIntervalMs: 5000,
     }),
     normalize: normalizePomodoro,
   },
@@ -624,6 +628,7 @@ function normalizePomodoro(value) {
     soundEnabled: true,
     activityMonitorEnabled: true,
     activityIdleTimeoutMs: 300000,
+    activityCheckIntervalMs: 5000,
   };
   if (!value || typeof value !== "object" || Array.isArray(value)) return d;
   const out = { ...d };
@@ -646,6 +651,9 @@ function normalizePomodoro(value) {
   if (typeof value.activityMonitorEnabled === "boolean") out.activityMonitorEnabled = value.activityMonitorEnabled;
   if (Number.isInteger(value.activityIdleTimeoutMs) && value.activityIdleTimeoutMs >= 30000) {
     out.activityIdleTimeoutMs = value.activityIdleTimeoutMs;
+  }
+  if (Number.isInteger(value.activityCheckIntervalMs) && value.activityCheckIntervalMs >= 500 && value.activityCheckIntervalMs <= 60000) {
+    out.activityCheckIntervalMs = value.activityCheckIntervalMs;
   }
   return out;
 }
@@ -794,6 +802,9 @@ function normalizeFlowGuard(value) {
     activeThresholdMs: 300000,
     exhaustedThresholdMs: 2700000,
     stretchDurationMs: 120000,
+    pollIntervalMs: 2000,
+    bossKeyIgnoreDurationMs: 3000,
+    bossKeyDebounceMs: 1000,
   };
   if (!value || typeof value !== "object" || Array.isArray(value)) return d;
   const out = { ...d };
@@ -819,6 +830,15 @@ function normalizeFlowGuard(value) {
   }
   if (Number.isInteger(value.stretchDurationMs) && value.stretchDurationMs >= 10000) {
     out.stretchDurationMs = value.stretchDurationMs;
+  }
+  if (Number.isInteger(value.pollIntervalMs) && value.pollIntervalMs >= 200 && value.pollIntervalMs <= 60000) {
+    out.pollIntervalMs = value.pollIntervalMs;
+  }
+  if (Number.isInteger(value.bossKeyIgnoreDurationMs) && value.bossKeyIgnoreDurationMs >= 500 && value.bossKeyIgnoreDurationMs <= 60000) {
+    out.bossKeyIgnoreDurationMs = value.bossKeyIgnoreDurationMs;
+  }
+  if (Number.isInteger(value.bossKeyDebounceMs) && value.bossKeyDebounceMs >= 100 && value.bossKeyDebounceMs <= 10000) {
+    out.bossKeyDebounceMs = value.bossKeyDebounceMs;
   }
   return out;
 }

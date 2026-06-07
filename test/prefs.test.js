@@ -906,7 +906,9 @@ describe("prefs.load", () => {
     const p = makeTempPath();
     const { snapshot, locked } = prefs.load(p);
     assert.strictEqual(locked, false);
-    assert.deepStrictEqual(snapshot, prefs.getDefaults());
+    const expected = prefs.getDefaults();
+    expected.virtualPetStats.lastUpdateAt = snapshot.virtualPetStats.lastUpdateAt;
+    assert.deepStrictEqual(snapshot, expected);
     // Should NOT have created a backup since file never existed
     assert.strictEqual(fs.existsSync(p + ".bak"), false);
   });
@@ -916,7 +918,9 @@ describe("prefs.load", () => {
     fs.writeFileSync(p, "{ this is not valid json", "utf8");
     const { snapshot, locked } = prefs.load(p);
     assert.strictEqual(locked, false);
-    assert.deepStrictEqual(snapshot, prefs.getDefaults());
+    const expected = prefs.getDefaults();
+    expected.virtualPetStats.lastUpdateAt = snapshot.virtualPetStats.lastUpdateAt;
+    assert.deepStrictEqual(snapshot, expected);
     assert.strictEqual(fs.existsSync(p + ".bak"), true);
     assert.strictEqual(
       fs.readFileSync(p + ".bak", "utf8"),

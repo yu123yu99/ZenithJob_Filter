@@ -83,6 +83,15 @@
         toDisplay: (ms) => Math.round(ms / 1000),
         fromDisplay: (sec) => Math.round(sec * 1000),
       }),
+      buildPomodoroNumberInputRow({
+        key: "activityCheckIntervalMs",
+        labelKey: "rowPomodoroActivityCheckIntervalMs",
+        unitKey: "unitMilliseconds",
+        min: 500, // 最快0.5秒
+        max: 60000, // 最慢60秒
+        toDisplay: (v) => v,
+        fromDisplay: (v) => v,
+      }),
     ]));
   }
 

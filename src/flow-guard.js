@@ -10,10 +10,15 @@ function initFlowGuard(ctx) {
  
   function startPoll() {
     if (pollTimer) return;
-    const interval = 2000;
-    if (typeof ctx.focusLog === "function") ctx.focusLog("[FlowGuard] startPoll() initiated");
+    const prefs = ctx.getPrefs();
+    const flowGuardConf = (prefs && prefs.flowGuard) || {};
+    const interval = flowGuardConf.pollIntervalMs !== undefined ? flowGuardConf.pollIntervalMs : 2000;
+    if (typeof ctx.focusLog === "function") ctx.focusLog(`[FlowGuard] startPoll() initiated with interval ${interval}ms`);
     pollTimer = setInterval(async () => {
-      if (Date.now() - lastBossKeyTriggeredAt < 3000) {
+      const currentPrefs = ctx.getPrefs();
+      const currentConf = (currentPrefs && currentPrefs.flowGuard) || {};
+      const ignoreDuration = currentConf.bossKeyIgnoreDurationMs !== undefined ? currentConf.bossKeyIgnoreDurationMs : 3000;
+      if (Date.now() - lastBossKeyTriggeredAt < ignoreDuration) {
         return;
       }
       if (typeof ctx.queryForegroundWindow !== "function") return;
@@ -123,7 +128,10 @@ function initFlowGuard(ctx) {
  
   function triggerBossProtection() {
     const now = Date.now();
-    if (now - lastBossKeyTriggeredAt < 1000) {
+    const prefs = ctx.getPrefs();
+    const flowGuardConf = (prefs && prefs.flowGuard) || {};
+    const debounceMs = flowGuardConf.bossKeyDebounceMs !== undefined ? flowGuardConf.bossKeyDebounceMs : 1000;
+    if (now - lastBossKeyTriggeredAt < debounceMs) {
       if (typeof ctx.focusLog === "function") ctx.focusLog("[FlowGuard] triggerBossProtection throttled (too frequent)");
       return;
     }

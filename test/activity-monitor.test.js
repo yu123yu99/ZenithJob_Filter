@@ -48,9 +48,11 @@ describe("Activity Monitor", () => {
     monitor.init(mockCtx, timer, {
       activityMonitorEnabled: false,
       activityIdleTimeoutMs: 5000,
+      activityCheckIntervalMs: 2000,
     });
     assert.strictEqual(monitor.enabled, false);
     assert.strictEqual(monitor.idleTimeoutMs, 5000);
+    assert.strictEqual(monitor.activityCheckIntervalMs, 2000);
     assert.strictEqual(monitor.isAway, false);
   });
 
