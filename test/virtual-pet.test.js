@@ -1,0 +1,602 @@
+"use strict";
+
+const test = require("node:test");
+const assert = require("node:assert");
+const virtualPet = require("../src/virtual-pet");
+
+test("virtual pet default state and config", () => {
+  virtualPet.ctx = null;
+
+  const stats = virtualPet.getStats();
+  assert.strictEqual(stats.hunger, 20);
+  assert.strictEqual(stats.fatigue, 0);
+  assert.strictEqual(stats.affection, 50);
+
+  const config = virtualPet.getConfig();
+  assert.strictEqual(config.hungerDecayRate, 0.5);
+  assert.strictEqual(config.fatigueIncreaseRate, 1.0);
+});
+
+test("virtual pet offline progression on init", () => {
+  let committedUpdate = null;
+  const mockCtx = {
+    getPrefs: () => ({
+      virtualPetEnabled: true,
+      virtualPetConfig: {
+        hungerDecayRate: 0.5,
+        fatigueIncreaseRate: 1.0,
+        fatigueDecayRate: 2.0,
+        affectionIncreaseRate: 5.0,
+      },
+      virtualPetStats: {
+        hunger: 20,
+        fatigue: 40,
+        affection: 50,
+        lastUpdateAt: Date.now() - 120000
+      }
+    }),
+    settingsController: {
+      applyUpdate: (key, val) => {
+        if (key === "virtualPetStats") committedUpdate = val;
+      }
+    }
+  };
+
+  virtualPet.init(mockCtx);
+
+  assert.ok(committedUpdate !== null);
+  assert.ok(Math.abs(committedUpdate.hunger - 21) < 0.1, `hunger expected ~21, got ${committedUpdate.hunger}`);
+  assert.ok(Math.abs(committedUpdate.fatigue - 36) < 0.1, `fatigue expected ~36, got ${committedUpdate.fatigue}`);
+});
+
+test("virtual pet update cycle", () => {
+  let committedUpdate = null;
+  const mockCtx = {
+    getPrefs: () => ({
+      virtualPetEnabled: true,
+      virtualPetConfig: {
+        hungerDecayRate: 0.5,
+        fatigueIncreaseRate: 1.0,
+        fatigueDecayRate: 2.0,
+        affectionIncreaseRate: 5.0,
+      },
+      virtualPetStats: {
+        hunger: 20,
+        fatigue: 40,
+        affection: 50,
+        lastUpdateAt: Date.now() - 60000
+      }
+    }),
+    settingsController: {
+      applyUpdate: (key, val) => {
+        if (key === "virtualPetStats") committedUpdate = val;
+      }
+    }
+  };
+
+  virtualPet.init(mockCtx);
+  committedUpdate = null;
+
+  virtualPet.activityCounter = 0;
+  virtualPet.lastActiveTime = Date.now() - 40000;
+  virtualPet.update();
+
+  assert.ok(committedUpdate !== null);
+  assert.ok(Math.abs(committedUpdate.hunger - 20.5) < 0.1, `hunger expected ~20.5, got ${committedUpdate.hunger}`);
+  assert.ok(Math.abs(committedUpdate.fatigue - 38) < 0.1, `fatigue expected ~38, got ${committedUpdate.fatigue}`);
+
+  committedUpdate = null;
+  virtualPet.recordActivity();
+  virtualPet.update();
+  assert.ok(committedUpdate !== null);
+  assert.ok(committedUpdate.fatigue > 38);
+});
+
+test("virtual pet interact (pet/feed) reactions", () => {
+  let committedUpdate = null;
+  let currentPrefs = {
+    virtualPetEnabled: true,
+    virtualPetConfig: {
+      hungerDecayRate: 0.5,
+      fatigueIncreaseRate: 1.0,
+      fatigueDecayRate: 2.0,
+      affectionIncreaseRate: 5.0,
+    },
+    virtualPetStats: {
+      hunger: 50,
+      fatigue: 0,
+      affection: 50,
+      lastUpdateAt: Date.now()
+    }
+  };
+  const mockCtx = {
+    getPrefs: () => currentPrefs,
+    settingsController: {
+      applyUpdate: (key, val) => {
+        if (key === "virtualPetStats") {
+          currentPrefs.virtualPetStats = val;
+          committedUpdate = val;
+        }
+      }
+    }
+  };
+
+  virtualPet.init(mockCtx);
+
+  committedUpdate = null;
+  const feedRes = virtualPet.feed();
+  assert.strictEqual(feedRes.reaction, "attention");
+  assert.ok(Math.abs(committedUpdate.hunger - 20) < 0.1, `hunger expected ~20, got ${committedUpdate.hunger}`);
+  assert.ok(Math.abs(committedUpdate.affection - 55) < 0.1, `affection expected ~55, got ${committedUpdate.affection}`);
+
+  committedUpdate = null;
+  const petRes = virtualPet.pet();
+  assert.ok(["attention", "double"].includes(petRes.reaction));
+  assert.ok(Math.abs(committedUpdate.affection - 60) < 0.1, `affection expected ~60, got ${committedUpdate.affection}`);
+
+  currentPrefs.virtualPetStats = {
+    hunger: 50,
+    fatigue: 90,
+    affection: 50,
+    lastUpdateAt: Date.now()
+  };
+  committedUpdate = null;
+
+  const annoyedRes = virtualPet.pet();
+  assert.strictEqual(annoyedRes.reaction, "annoyed");
+  assert.strictEqual(committedUpdate.affection, 49);
+});
+
+test("virtual pet logical display state overrides", () => {
+  const mockCtx = {
+    getPrefs: () => ({
+      virtualPetEnabled: true,
+      virtualPetConfig: {
+        hungerDecayRate: 0.5,
+      },
+      virtualPetStats: {
+        hunger: 90,
+        fatigue: 0,
+        affection: 50,
+        lastUpdateAt: Date.now()
+      }
+    })
+  };
+
+  virtualPet.init(mockCtx);
+
+  const state1 = virtualPet.getLogicalState("idle");
+  assert.strictEqual(state1, "hungry");
+
+  const state2 = virtualPet.getLogicalState("working");
+  assert.strictEqual(state2, null);
+
+  mockCtx.getPrefs = () => ({ virtualPetEnabled: false });
+  virtualPet.init(mockCtx);
+  assert.strictEqual(virtualPet.getLogicalState("idle"), null);
+});
+
+// 功能 C: 系统状态提示注入测试
+test("virtual pet system hint injection", () => {
+  virtualPet.ctx = null;
+  virtualPet._systemHints.cpuHigh = false;
+  virtualPet._systemHints.networkBusy = false;
+  virtualPet._systemHints.clipboardBurst = false;
+
+  virtualPet.injectSystemHint("cpuHigh", true, 0);
+  assert.strictEqual(virtualPet._systemHints.cpuHigh, true);
+
+  virtualPet.injectSystemHint("cpuHigh", false, 0);
+  assert.strictEqual(virtualPet._systemHints.cpuHigh, false);
+
+  virtualPet.injectSystemHint("clipboardBurst", true, 0);
+  assert.strictEqual(virtualPet._systemHints.clipboardBurst, true);
+
+  assert.doesNotThrow(() => {
+    virtualPet.injectSystemHint("unknownHint", true, 0);
+  });
+
+  const hints = virtualPet.getSystemHints();
+  assert.ok(typeof hints === "object");
+  assert.ok(Object.prototype.hasOwnProperty.call(hints, "cpuHigh"));
+});
+
+// 功能 D: 眼部健康守卫增强测试
+test("virtual pet eye exercise interaction", () => {
+  let committedUpdate = null;
+  const mockCtx = {
+    getPrefs: () => ({
+      virtualPetEnabled: true,
+      virtualPetConfig: {
+        hungerDecayRate: 0.5,
+        fatigueIncreaseRate: 1.0,
+        fatigueDecayRate: 2.0,
+        affectionIncreaseRate: 5.0,
+      },
+      virtualPetStats: {
+        hunger: 30,
+        fatigue: 50,
+        affection: 60,
+        lastUpdateAt: Date.now()
+      }
+    }),
+    settingsController: {
+      applyUpdate: (key, val) => {
+        if (key === "virtualPetStats") committedUpdate = val;
+      }
+    }
+  };
+
+  virtualPet.init(mockCtx);
+  committedUpdate = null;
+
+  const result = virtualPet.onEyeExercise("lookFar");
+  assert.ok(result);
+  assert.strictEqual(result.reaction, "attention");
+  assert.strictEqual(result.exerciseType, "lookFar");
+
+  assert.ok(committedUpdate !== null);
+  assert.ok(committedUpdate.fatigue < 50);
+  assert.ok(committedUpdate.affection > 60);
+
+  virtualPet.ctx = null;
+  const disabledResult = virtualPet.onEyeExercise("blink");
+  assert.strictEqual(disabledResult.reaction, "attention");
+});
+
+test("virtual pet recordActivity with weight", () => {
+  virtualPet.ctx = null;
+  virtualPet.activityCounter = 0;
+  
+  const mockCtx = {
+    getPrefs: () => ({
+      virtualPetEnabled: true,
+      virtualPetConfig: {
+        hungerDecayRate: 0.5,
+        fatigueIncreaseRate: 1.0,
+      },
+      virtualPetStats: {
+        hunger: 20,
+        fatigue: 40,
+        affection: 50,
+        lastUpdateAt: Date.now(),
+      }
+    }),
+    settingsController: {
+      applyUpdate: () => {}
+    }
+  };
+  virtualPet.init(mockCtx);
+
+  virtualPet.recordActivity(3.5);
+  assert.strictEqual(virtualPet.activityCounter, 3.5);
+
+  virtualPet.recordActivity(1.5);
+  assert.strictEqual(virtualPet.activityCounter, 5.0);
+
+  // default weight is 1
+  virtualPet.recordActivity();
+  assert.strictEqual(virtualPet.activityCounter, 6.0);
+});
+
+test("virtual pet addFatigue method", () => {
+  let committedUpdate = null;
+  let stats = {
+    hunger: 20,
+    fatigue: 40,
+    affection: 50,
+    lastUpdateAt: Date.now(),
+  };
+  const mockCtx = {
+    getPrefs: () => ({
+      virtualPetEnabled: true,
+      virtualPetStats: stats
+    }),
+    settingsController: {
+      applyUpdate: (key, val) => {
+        if (key === "virtualPetStats") {
+          stats = val;
+          committedUpdate = val;
+        }
+      }
+    }
+  };
+  virtualPet.init(mockCtx);
+  committedUpdate = null;
+
+  virtualPet.addFatigue(25);
+  assert.ok(committedUpdate !== null);
+  assert.strictEqual(committedUpdate.fatigue, 65);
+
+  virtualPet.addFatigue(); // default 20
+  assert.strictEqual(committedUpdate.fatigue, 85);
+
+  virtualPet.addFatigue(30); // clamp at 100
+  assert.strictEqual(committedUpdate.fatigue, 100);
+});
+
+test("virtual pet affection decay and low affection warning", () => {
+  let committedUpdate = null;
+  let speechSent = null;
+  const mockCtx = {
+    getPrefs: () => ({
+      virtualPetEnabled: true,
+      virtualPetConfig: {
+        hungerDecayRate: 0.5,
+        fatigueIncreaseRate: 1.0,
+        fatigueDecayRate: 2.0,
+        affectionIncreaseRate: 5.0,
+        affectionDecayRate: 0.1, // high decay for testing
+      },
+      virtualPetStats: {
+        hunger: 20,
+        fatigue: 40,
+        affection: 20.05, // just above 20
+        lastUpdateAt: Date.now() - 60000 // 1 min elapsed
+      }
+    }),
+    settingsController: {
+      applyUpdate: (key, val) => {
+        if (key === "virtualPetStats") committedUpdate = val;
+      }
+    },
+    sendToRenderer: (channel, data) => {
+      if (channel === "show-speech") speechSent = data;
+    },
+    translate: (k) => k === "petLowAffectionLines" ? "ALERT" : null
+  };
+
+  virtualPet.init(mockCtx);
+  committedUpdate = null;
+  speechSent = null;
+
+  virtualPet.update();
+
+  assert.ok(committedUpdate !== null);
+  // affection should decay by 0.1 * 1 = 0.1, falling to 19.95
+  assert.ok(committedUpdate.affection < 20);
+  assert.ok(speechSent !== null);
+  assert.strictEqual(speechSent.text, "ALERT");
+  assert.strictEqual(speechSent.action, "attention");
+  assert.strictEqual(speechSent.isWarning, true);
+});
+
+test("virtual pet pomodoro break rate recovery speedup", () => {
+  let committedUpdate = null;
+  const mockCtx = {
+    getPrefs: () => ({
+      virtualPetEnabled: true,
+      virtualPetConfig: {
+        hungerDecayRate: 0.5,
+        fatigueIncreaseRate: 1.0,
+        fatigueDecayRate: 2.0,
+        affectionIncreaseRate: 5.0,
+        affectionDecayRate: 0.01,
+      },
+      virtualPetStats: {
+        hunger: 20,
+        fatigue: 40,
+        affection: 50,
+        lastUpdateAt: Date.now() - 60000 // 1 min elapsed
+      }
+    }),
+    settingsController: {
+      applyUpdate: (key, val) => {
+        if (key === "virtualPetStats") committedUpdate = val;
+      }
+    }
+  };
+
+  virtualPet.init(mockCtx);
+  
+  // Set pomodoro to break state
+  virtualPet.setPomodoroState("shortBreak");
+  virtualPet.activityCounter = 0; // idle
+  committedUpdate = null;
+  virtualPet.update();
+
+  assert.ok(committedUpdate !== null);
+  // normal decay rate = 2.0. With break multiplier (2.0) = 4.0.
+  // fatigue 40 - 4 = 36.
+  assert.ok(Math.abs(committedUpdate.fatigue - 36) < 0.1, `expected ~36 fatigue, got ${committedUpdate.fatigue}`);
+
+  // Set pomodoro to focus state
+  virtualPet.init(mockCtx);
+  virtualPet.setPomodoroState("focus");
+  virtualPet.activityCounter = 0;
+  committedUpdate = null;
+  virtualPet.update();
+
+  assert.ok(committedUpdate !== null);
+  // normal decay rate = 2.0. With focus multiplier (1.0) = 2.0.
+  // fatigue 40 - 2 = 38.
+  assert.ok(Math.abs(committedUpdate.fatigue - 38) < 0.1, `expected ~38 fatigue, got ${committedUpdate.fatigue}`);
+});
+
+test("virtual pet late night working warnings and state override", () => {
+  let speechSent = null;
+  const mockCtx = {
+    getPrefs: () => ({
+      virtualPetEnabled: true,
+      virtualPetConfig: {
+        lateNightStartHour: 0, // 0-24 means always late night
+        lateNightEndHour: 24,
+        lateNightState: "annoyed",
+        lateNightWarningIntervalMs: 5000,
+      },
+      virtualPetStats: {
+        hunger: 20,
+        fatigue: 40,
+        affection: 50,
+        lastUpdateAt: Date.now() - 10000,
+      }
+    }),
+    settingsController: {
+      applyUpdate: () => {}
+    },
+    sendToRenderer: (channel, data) => {
+      if (channel === "show-speech") speechSent = data;
+    },
+    translate: (k) => k === "petLateNightSpeech" ? "LATE_NIGHT_ALERT" : null
+  };
+
+  virtualPet.init(mockCtx);
+  virtualPet.lastActiveTime = Date.now() - 1000; // active 1s ago
+  virtualPet._lastLateNightWarningTime = 0;
+  speechSent = null;
+
+  // 1. Check getLogicalState override
+  const resolvedState = virtualPet.getLogicalState("working");
+  assert.strictEqual(resolvedState, "annoyed");
+
+  // 2. Check update trigger speech
+  virtualPet.update();
+  assert.ok(speechSent !== null);
+  assert.strictEqual(speechSent.text, "LATE_NIGHT_ALERT");
+  assert.strictEqual(speechSent.action, "annoyed");
+});
+
+test("virtual pet low affection sad mailbox letter trigger", () => {
+  let committedMailbox = null;
+  let stats = {
+    hunger: 20,
+    fatigue: 40,
+    affection: 8.0, // below 10%
+    lastUpdateAt: Date.now() - 60000,
+  };
+  let mailbox = [];
+
+  const mockCtx = {
+    getPrefs: () => ({
+      virtualPetEnabled: true,
+      virtualPetConfig: {
+        affectionDecayRate: 0.01,
+      },
+      virtualPetStats: stats,
+      mailbox: mailbox,
+    }),
+    settingsController: {
+      get: (key) => key === "mailbox" ? mailbox : null,
+      applyUpdate: (key, val) => {
+        if (key === "virtualPetStats") stats = val;
+        if (key === "mailbox") {
+          mailbox = val;
+          committedMailbox = val;
+        }
+      }
+    },
+    translate: (k) => k
+  };
+
+  virtualPet.init(mockCtx);
+  virtualPet._lowAffectionStartTime = null;
+  virtualPet._hasSentLowAffectionLetter = false;
+  stats.lastUpdateAt = Date.now() - 60000; // Reset lastUpdateAt to bypass elapsedMin <= 0
+
+  // First update sets the low affection timer
+  virtualPet.update();
+  assert.ok(virtualPet._lowAffectionStartTime !== null);
+  assert.strictEqual(virtualPet._hasSentLowAffectionLetter, false);
+  assert.strictEqual(committedMailbox, null);
+
+  // Travel time forward by 31 minutes
+  virtualPet._lowAffectionStartTime = Date.now() - 1900000;
+  stats.lastUpdateAt = Date.now() - 60000;
+
+  // Second update triggers the letter
+  virtualPet.update();
+  assert.strictEqual(virtualPet._hasSentLowAffectionLetter, true);
+  assert.ok(committedMailbox !== null);
+  assert.strictEqual(committedMailbox.length, 1);
+  assert.strictEqual(committedMailbox[0].type, "pet_sad");
+  assert.strictEqual(committedMailbox[0].title, "letterPetSadTitle");
+
+  // Affection recovers above 20% resets the flag
+  stats.affection = 25.0;
+  stats.lastUpdateAt = Date.now() - 60000;
+  virtualPet.update();
+  assert.strictEqual(virtualPet._hasSentLowAffectionLetter, false);
+  assert.strictEqual(virtualPet._lowAffectionStartTime, null);
+});
+
+test("virtual pet custom speech lines prioritisation", () => {
+  virtualPet.ctx = null;
+  const mockCtx = {
+    getPrefs: () => ({
+      virtualPetEnabled: true,
+      virtualPetConfig: {
+        customPetLines: "CUSTOM_PET_SPEECH",
+        customFeedLines: "CUSTOM_FEED_SPEECH",
+        customLowAffectionLines: "CUSTOM_LOW_AFF_SPEECH",
+        customHungryLines: "CUSTOM_HUNGRY_SPEECH",
+        customExhaustedLines: "CUSTOM_EXHAUSTED_SPEECH",
+        customLateNightLines: "CUSTOM_LATE_NIGHT_SPEECH",
+      }
+    }),
+    translate: (k) => `DEFAULT_${k}`
+  };
+  virtualPet.init(mockCtx);
+
+  assert.strictEqual(virtualPet.getInteractionLines("pet"), "CUSTOM_PET_SPEECH");
+  assert.strictEqual(virtualPet.getInteractionLines("feed"), "CUSTOM_FEED_SPEECH");
+  assert.strictEqual(virtualPet.getLogicalStateLines("hungry"), "CUSTOM_HUNGRY_SPEECH");
+  assert.strictEqual(virtualPet.getLogicalStateLines("exhausted"), "CUSTOM_EXHAUSTED_SPEECH");
+  
+  // Test fallback when custom lines are empty
+  const mockCtxFallback = {
+    getPrefs: () => ({
+      virtualPetEnabled: true,
+      virtualPetConfig: {
+        customPetLines: "",
+        customFeedLines: "",
+      }
+    }),
+    translate: (k) => `DEFAULT_${k}`
+  };
+  virtualPet.init(mockCtxFallback);
+  assert.strictEqual(virtualPet.getInteractionLines("pet"), "DEFAULT_petLines");
+  assert.strictEqual(virtualPet.getInteractionLines("feed"), "DEFAULT_feedLines");
+});
+
+test("virtual pet play game interactions (dice/rps)", () => {
+  let stats = {
+    hunger: 50,
+    fatigue: 50,
+    affection: 50,
+    lastUpdateAt: Date.now()
+  };
+  const mockCtx = {
+    getPrefs: () => ({
+      virtualPetEnabled: true,
+      virtualPetStats: stats
+    }),
+    settingsController: {
+      applyUpdate: (key, val) => {
+        if (key === "virtualPetStats") stats = val;
+      }
+    },
+    translate: (k) => k
+  };
+
+  virtualPet.init(mockCtx);
+
+  // Play Dice Roll
+  const diceRes = virtualPet.playGame("dice");
+  assert.ok(diceRes);
+  assert.ok(diceRes.text.includes("gameDiceRoll"));
+  assert.ok(["attention", "annoyed", "double"].includes(diceRes.reaction));
+  
+  // Affirm stat updates occurred
+  assert.notStrictEqual(stats.affection, 50);
+
+  // Reset stats
+  stats.affection = 50;
+  stats.fatigue = 50;
+
+  // Play Rock-Paper-Scissors
+  const rpsRes = virtualPet.playGame("rps");
+  assert.ok(rpsRes);
+  assert.ok(rpsRes.text.includes("gameRpsRoll"));
+  assert.ok(["attention", "annoyed", "double"].includes(rpsRes.reaction));
+  assert.notStrictEqual(stats.affection, 50);
+});

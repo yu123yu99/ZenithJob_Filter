@@ -4,6 +4,7 @@ const fs = require("fs");
 const { EventEmitter } = require("events");
 const pomodoroTimer = require("./timer");
 const pomodoroActivityMonitor = require("./activity-monitor");
+const virtualPet = require("./virtual-pet");
 
 const {
   applyWindowsAppUserModelId,
@@ -748,11 +749,13 @@ function applyPetWindowBounds(bounds) { return petWindowRuntime.applyPetWindowBo
 function applyPetWindowPosition(x, y) { return petWindowRuntime.applyPetWindowPosition(x, y); }
 
 function syncHitStateAfterLoad() {
+  const prefs = _settingsController.getSnapshot();
   sendToHitWin("hit-state-sync", {
     currentSvg: _state.getCurrentSvg(),
     currentState: _state.getCurrentState(),
     miniMode: _mini.getMiniMode(),
     dndEnabled: doNotDisturb,
+    virtualPetConfig: prefs ? prefs.virtualPetConfig : {},
   });
 }
 
@@ -824,18 +827,57 @@ function playSound(name) {
   sendToRenderer("play-sound", { url, volume: soundVolume });
 }
 
+function handlePetGame(gameType) {
+  if (doNotDisturb) return;
+  const res = virtualPet.playGame(gameType);
+  if (res) {
+    if (res.reaction) {
+      applyState(res.reaction, getSvgOverride(res.reaction));
+    }
+    resetSoundCooldown();
+    playSound("confirm");
+    sendToRenderer("show-speech", { text: res.text, action: res.reaction });
+  }
+}
+
 function handlePetAction(action) {
   if (doNotDisturb) return;
 
+  let reaction = "attention";
+  if (action === "pet") {
+    const res = virtualPet.pet();
+    reaction = res.reaction || "attention";
+  } else if (action === "feed") {
+    const res = virtualPet.feed();
+    reaction = res.reaction || "attention";
+  }
+
+  if (typeof rebuildAllMenus === "function") rebuildAllMenus();
+
   const pomoState = pomodoroTimer ? pomodoroTimer.state : "idle";
-  if (pomoState === "focus") {
+  const prefs = _settingsController.getSnapshot();
+  const config = prefs && prefs.virtualPetConfig;
+  const configKey = action === "pet" ? "customPetLines" : "customFeedLines";
+  let customSpeech = "";
+  if (config && config[configKey] && typeof config[configKey] === "string" && config[configKey].trim()) {
+    customSpeech = config[configKey].trim();
+  }
+
+  if (customSpeech) {
+    setState(reaction);
+    resetSoundCooldown();
+    playSound("confirm");
+    const lines = customSpeech.split("|").filter(Boolean);
+    const line = lines[Math.floor(Math.random() * lines.length)];
+    sendToRenderer("show-speech", { text: line, action });
+  } else if (pomoState === "focus") {
     resetSoundCooldown();
     const key = action === "pet" ? "pomodoroPetFocusLines" : "pomodoroFeedFocusLines";
     const lines = translate(key).split("|");
     const line = lines[Math.floor(Math.random() * lines.length)];
     sendToRenderer("show-speech", { text: line, action, isFocus: true });
   } else if (pomoState === "shortBreak" || pomoState === "longBreak") {
-    setState("attention");
+    setState(reaction);
     resetSoundCooldown();
     playSound("confirm");
     const key = action === "pet" ? "pomodoroPetBreakLines" : "pomodoroFeedBreakLines";
@@ -843,7 +885,7 @@ function handlePetAction(action) {
     const line = lines[Math.floor(Math.random() * lines.length)];
     sendToRenderer("show-speech", { text: line, action });
   } else {
-    setState("attention");
+    setState(reaction);
     resetSoundCooldown();
     playSound("confirm");
     const lines = translate(action === "pet" ? "petLines" : "feedLines").split("|");
@@ -1151,6 +1193,7 @@ let notifyUpdaterSilentExit = () => {};
 const _stateCtx = {
   get theme() { return getActiveTheme(); },
   get win() { return win; },
+  getVirtualPetState: (resolved) => virtualPet.getLogicalState(resolved),
   get hitWin() { return hitWin; },
   get doNotDisturb() { return doNotDisturb; },
   set doNotDisturb(v) { doNotDisturb = v; },
@@ -1328,6 +1371,22 @@ const _tickCtx = {
   translate: (key) => translate(key),
   rebuildAllMenus: () => rebuildAllMenus(),
   recordActivity: () => pomodoroActivityMonitor.recordActivity(),
+  virtualPetRecordActivity: () => virtualPet.recordActivity(),
+  // 功能 D: 眼部健康守卫增强 — 由 tick.js 在进入 stretching 状态时调用
+  virtualPetEyeExercise: (exerciseType) => {
+    try {
+      const result = virtualPet.onEyeExercise(exerciseType);
+      if (result && result.reaction) {
+        // 显示眼部健康引导语音泡泡
+        const lines = translate("eyeExerciseLines") || "活动一下眼睛吧！|看看远处放松一下~|眨眨眼，休息一下！";
+        const lineArr = lines.split("|").filter(Boolean);
+        const line = lineArr[Math.floor(Math.random() * lineArr.length)];
+        sendToRenderer("show-speech", { text: line, action: "eyeExercise", isEncourage: true });
+      }
+    } catch (err) {
+      focusLog(`[VirtualPet] eyeExercise error: ${err && err.message}`);
+    }
+  },
 };
 const _tick = require("./tick")(_tickCtx);
 requestFastTick = (maxDelay) => _tick.scheduleSoon(maxDelay);
@@ -2778,6 +2837,7 @@ const _menuCtx = {
     }
     return 0;
   },
+  handlePetGame: (gameType) => handlePetGame(gameType),
 };
 const _menu = require("./menu")(_menuCtx);
 const { t, buildContextMenu, buildTrayMenu, rebuildAllMenus, createTray,
@@ -3496,6 +3556,126 @@ if (!gotTheLock) {
     pomodoroTimer.init(_stateCtx, pomodoroPrefs);
     pomodoroActivityMonitor.init(_stateCtx, pomodoroTimer, pomodoroPrefs);
 
+    // ── 初始化虚拟宠物系统 ──
+    virtualPet.init({
+      getPrefs: () => _settingsController.getSnapshot(),
+      settingsController: _settingsController,
+      sendToRenderer,
+      translate,
+    });
+
+    _settingsController.subscribeKey("virtualPetConfig", (config) => {
+      sendToHitWin("hit-state-sync", {
+        virtualPetConfig: config || {},
+      });
+    });
+
+    const virtualPetTimer = setInterval(() => {
+      virtualPet.update();
+
+      // ── 功能 C: 系统状态感知 ──
+      // 每15秒采样一次 CPU 使用率，高负载时给宠物注入提示
+      try {
+        const os = require("os");
+        const cpus = os.cpus();
+        if (cpus && cpus.length > 0) {
+          let totalIdle = 0, totalTick = 0;
+          for (const cpu of cpus) {
+            for (const type of Object.keys(cpu.times)) {
+              totalTick += cpu.times[type];
+            }
+            totalIdle += cpu.times.idle;
+          }
+          const cpuUsage = 1 - totalIdle / totalTick;
+          const isCpuHigh = cpuUsage > 0.85;
+          const previousHints = virtualPet.getSystemHints();
+          virtualPet.injectSystemHint("cpuHigh", isCpuHigh, 20000);
+
+          if (isCpuHigh && !previousHints.cpuHigh) {
+            const prefs = _settingsController.getSnapshot();
+            if (prefs && prefs.virtualPetEnabled) {
+              const curState = _state.getCurrentState();
+              if (curState === "idle" || curState === "hungry" || curState === "exhausted") {
+                const lines = translate("petCpuHighLines") || "CPU在咆哮…好热！|电脑要起飞啦！|感觉脑袋在飞速旋转！|我的天，什么程序这么卡？";
+                const lineArr = lines.split("|").filter(Boolean);
+                const line = lineArr[Math.floor(Math.random() * lineArr.length)];
+                sendToRenderer("show-speech", { text: line, action: "cpuHigh", isWarning: true });
+              }
+            }
+          }
+        }
+      } catch {
+        // os.cpus() 在某些环境下可能失败，静默忽略
+      }
+
+      // ── 功能 C: 网络状态感知 ──
+      try {
+        const { net } = require("electron");
+        const isOnline = net.isOnline();
+        virtualPet.injectSystemHint("networkBusy", !isOnline, 60000);
+      } catch {
+        // 网络检测失败时静默忽略
+      }
+
+      const current = _state.getCurrentState();
+      const resolved = _state.resolveDisplayState();
+
+      // ── 功能 A: 饥饿 / 疲劳状态主动提示气泡 ──
+      // 仅当状态从非提示切换到提示时才弹泡泡，避免重复弹出
+      if ((current === "idle" || current === "hungry" || current === "exhausted")) {
+        if (resolved !== current) {
+          _state.applyState(resolved, _state.getSvgOverride(resolved));
+
+          const prefs = _settingsController.getSnapshot();
+          if (prefs && prefs.virtualPetEnabled) {
+            if (resolved === "hungry" || resolved === "exhausted") {
+              const lines = virtualPet.getLogicalStateLines(resolved) || (resolved === "hungry" ? "好饿啊…|肚子饿了，喂我吧！|我需要补充能量~" : "累了，休息一下吧…|太疲惫了，眼睛好酸~|需要充一下电！");
+              const lineArr = lines.split("|").filter(Boolean);
+              if (lineArr.length > 0) {
+                const line = lineArr[Math.floor(Math.random() * lineArr.length)];
+                sendToRenderer("show-speech", { text: line, action: resolved, isWarning: true });
+              }
+            }
+          }
+        }
+      }
+    }, 15000);
+
+    // ── 功能 B: 剪贴板监控 ──
+    // 监测用户复制的内容，在复制代码/大块内容时触发宠物"搬运"动画
+    const { initClipboardWatcher } = require("./clipboard-watcher");
+    const _clipboardWatcher = initClipboardWatcher({
+      getClipboardText: () => {
+        try { return clipboard.readText(); } catch { return ""; }
+      },
+      isEnabled: () => {
+        const prefs = _settingsController.getSnapshot();
+        return !!(prefs && prefs.virtualPetEnabled);
+      },
+      onClipboardChange: ({ eventType, isCode, isBig }) => {
+        try {
+          // 注入系统提示：剪贴板快速变化
+          if (eventType === "burst") {
+            virtualPet.injectSystemHint("clipboardBurst", true, 15000);
+          }
+          // 触发搬运动画（仅在闲置状态下）
+          const curState = _state.getCurrentState();
+          if (curState === "idle" || curState === "hungry" || curState === "exhausted") {
+            if (isCode || isBig) {
+              setState("carrying");
+              const lines = translate("clipboardCarryLines") || "我帮你搬运了！|复制成功，上路！|代码到手了！";
+              const lineArr = lines.split("|").filter(Boolean);
+              const line = lineArr[Math.floor(Math.random() * lineArr.length)];
+              sendToRenderer("show-speech", { text: line, action: "carry" });
+            }
+          }
+        } catch (err) {
+          focusLog(`[ClipboardWatcher] onClipboardChange error: ${err && err.message}`);
+        }
+      },
+      log: (msg) => focusLog(msg),
+    });
+
     // 状态与 tick 广播
     const broadcastPomodoroStatus = () => {
       const status = pomodoroTimer.getStatus();
@@ -3511,6 +3691,7 @@ if (!gotTheLock) {
 
       const currentPomodoroPrefs = _settingsController.get("pomodoro") || {};
       if (currentPomodoroPrefs.enabled) {
+        virtualPet.setPomodoroState(state);
         if (state === "focus") {
           updateSession("pomodoro", "working", "PreToolUse", {
             agentId: "pomodoro",
@@ -3526,6 +3707,14 @@ if (!gotTheLock) {
             sessionTitle: title,
             preserveState: false,
           });
+
+          const prefs = _settingsController.getSnapshot();
+          if (prefs && prefs.virtualPetEnabled) {
+            const lines = translate("petPomodoroBreakSpeech") || "呼，专注结束了！快休息一下，陪我玩玩吧~|辛苦了，喝杯水，摸摸我的头放松下？|休息时间到！我们一起发个呆吧。";
+            const lineArr = lines.split("|").filter(Boolean);
+            const line = lineArr[Math.floor(Math.random() * lineArr.length)];
+            sendToRenderer("show-speech", { text: line, action: "attention" });
+          }
         } else if (state === "paused") {
           updateSession("pomodoro", "idle", "stale-cleanup", {
             agentId: "pomodoro",
@@ -3569,6 +3758,13 @@ if (!gotTheLock) {
             preserveState: false,
           });
 
+          const prefs = _settingsController.getSnapshot();
+          if (prefs && prefs.virtualPetEnabled) {
+            const config = prefs.virtualPetConfig || {};
+            const offset = typeof config.pomodoroFocusFatigueOffset === "number" ? config.pomodoroFocusFatigueOffset : 20.0;
+            virtualPet.addFatigue(offset);
+          }
+
           // 累加今日番茄数
           const today = (() => {
             const d = new Date();
@@ -3594,6 +3790,51 @@ if (!gotTheLock) {
                 type: "pomo_milestone"
               });
               _settingsController.applyUpdate("mailbox", mailbox);
+            }
+          }
+
+          // 累计番茄钟里程碑信件
+          let totalPomos = 0;
+          for (const count of Object.values(currentPomoHistory)) {
+            totalPomos += (Number(count) || 0);
+          }
+
+          // Skin Unlock Enrollment
+          const unlocked = new Set(_settingsController.get("unlockedVariants") || ["default"]);
+          let changedUnlocked = false;
+          if (totalPomos >= 10 && !unlocked.has("chill")) {
+            unlocked.add("chill");
+            changedUnlocked = true;
+          }
+          if (totalPomos >= 20 && !unlocked.has("party")) {
+            unlocked.add("party");
+            changedUnlocked = true;
+          }
+          if (changedUnlocked) {
+            _settingsController.applyUpdate("unlockedVariants", Array.from(unlocked));
+          }
+
+          if (totalPomos === 10 || totalPomos === 20) {
+            const mailbox = [...(_settingsController.get("mailbox") || [])];
+            const letterId = `pet_pomo_milestone_${totalPomos}`;
+            const hasLetter = mailbox.some(m => m.id === letterId);
+            if (!hasLetter) {
+              mailbox.push({
+                id: letterId,
+                date: today,
+                title: translate(`letterPetPomoMilestoneTitle_${totalPomos}`) || `来自宠物的第 ${totalPomos} 次专注感谢信`,
+                content: translate(`letterPetPomoMilestoneContent_${totalPomos}`) || `主人，你太棒了！我们已经累计一起专注了 ${totalPomos} 次！看到你这么努力，我也更有精神了。悄悄送你 20 点亲密度作为礼物哦，要一直加油呀！`,
+                read: false,
+                type: "pet_milestone"
+              });
+              _settingsController.applyUpdate("mailbox", mailbox);
+              const prefs = _settingsController.getSnapshot();
+              if (prefs && prefs.virtualPetEnabled) {
+                const stats = virtualPet.getStats();
+                stats.affection = Math.min(100, stats.affection + 20);
+                stats.lastUpdateAt = Date.now();
+                virtualPet.saveStats(stats);
+              }
             }
           }
 

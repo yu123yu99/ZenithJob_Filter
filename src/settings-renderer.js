@@ -11,6 +11,7 @@ const SIDEBAR_TABS = [
   { id: "shortcuts", icon: "\u2328", labelKey: "sidebarShortcuts", available: true },
   { id: "flowGuard", icon: "\u{1F6E1}", labelKey: "sidebarFlowGuard", available: true },
   { id: "pomodoro", icon: "⏱", labelKey: "sidebarPomodoro", available: true },
+  { id: "virtualPet", icon: "🐾", labelKey: "sidebarVirtualPet", available: true },
   { id: "telegram-approval", icon: "\u2708", labelKey: "sidebarTelegramApproval", available: true },
   { id: "remote-ssh", icon: "\u{1F50C}", labelKey: "sidebarRemoteSsh", available: true },
   { id: "mobile", icon: "\u{1F4F1}", labelKey: "sidebarMobile", available: true },
@@ -81,6 +82,7 @@ globalThis.ClawdSettingsTabAnimOverrides.init(core);
 globalThis.ClawdSettingsTabShortcuts.init(core);
 globalThis.ClawdSettingsTabFlowGuard.init(core);
 if (globalThis.ClawdSettingsTabPomodoro) globalThis.ClawdSettingsTabPomodoro.init(core);
+if (globalThis.ClawdSettingsTabVirtualPet) globalThis.ClawdSettingsTabVirtualPet.init(core);
 if (globalThis.ClawdSettingsTabTelegramApproval) globalThis.ClawdSettingsTabTelegramApproval.init(core);
 globalThis.ClawdSettingsTabAbout.init(core);
 if (globalThis.ClawdSettingsTabRemoteSsh) globalThis.ClawdSettingsTabRemoteSsh.init(core);

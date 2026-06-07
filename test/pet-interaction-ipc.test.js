@@ -100,6 +100,7 @@ test("pet interaction IPC registers owned channels and disposes them", () => {
     "pet-action",
     "pet-interaction:reveal-session-hud",
     "play-click-reaction",
+    "report-pet-interaction",
     "resume-from-reaction",
     "show-context-menu",
     "start-drag-reaction",
@@ -295,4 +296,18 @@ test("pet interaction IPC preserves pet-body focus behavior", () => {
     ["focusLog", "focus result branch=none reason=multi-session-open-dashboard count=2"],
     ["showDashboard"],
   ]);
+});
+
+test("pet interaction IPC delegates report-pet-interaction to virtualPet", () => {
+  const { ipcMain } = createHarness();
+  const virtualPet = require("../src/virtual-pet");
+  let called = false;
+  const originalPet = virtualPet.pet;
+  virtualPet.pet = () => { called = true; return {}; };
+  try {
+    ipcMain.send("report-pet-interaction", "pet");
+    assert.ok(called);
+  } finally {
+    virtualPet.pet = originalPet;
+  }
 });

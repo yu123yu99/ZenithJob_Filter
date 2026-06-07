@@ -38,7 +38,7 @@ const {
 } = require("./bubble-policy");
 const { normalizeSessionAliases } = require("./session-alias");
 
-const CURRENT_VERSION = 10;
+const CURRENT_VERSION = 11;
 
 // ── Schema ──
 // Each field has: type, default OR defaultFactory, optional enum/normalize/validate.
@@ -323,6 +323,45 @@ const SCHEMA = {
     defaultFactory: () => ([]),
     normalize: normalizeMailbox,
   },
+  unlockedVariants: {
+    type: "array",
+    defaultFactory: () => (["default"]),
+    normalize: normalizeUnlockedVariants,
+  },
+  virtualPetEnabled: { type: "boolean", default: true },
+  virtualPetConfig: {
+    type: "object",
+    defaultFactory: () => ({
+      hungerDecayRate: 0.5,
+      fatigueIncreaseRate: 1.0,
+      fatigueDecayRate: 2.0,
+      affectionIncreaseRate: 5.0,
+      affectionDecayRate: 0.01,
+      pomodoroFocusFatigueOffset: 20.0,
+      lateNightStartHour: 23,
+      lateNightEndHour: 5,
+      lateNightState: "dozing",
+      lateNightWarningIntervalMs: 900000,
+      doubleClickReaction: "double",
+      customPetLines: "",
+      customFeedLines: "",
+      customLowAffectionLines: "",
+      customHungryLines: "",
+      customExhaustedLines: "",
+      customLateNightLines: "",
+    }),
+    normalize: normalizeVirtualPetConfig,
+  },
+  virtualPetStats: {
+    type: "object",
+    defaultFactory: () => ({
+      hunger: 20,
+      fatigue: 0,
+      affection: 50,
+      lastUpdateAt: Date.now(),
+    }),
+    normalize: normalizeVirtualPetStats,
+  },
 };
 
 
@@ -529,6 +568,18 @@ function migrate(raw) {
     }
     out.version = 10;
   }
+  if (out.version < 11) {
+    if (out.virtualPetEnabled === undefined) {
+      out.virtualPetEnabled = true;
+    }
+    if (out.virtualPetConfig === undefined) {
+      out.virtualPetConfig = SCHEMA.virtualPetConfig.defaultFactory();
+    }
+    if (out.virtualPetStats === undefined) {
+      out.virtualPetStats = SCHEMA.virtualPetStats.defaultFactory();
+    }
+    out.version = 11;
+  }
   if ((typeof out.version === "number" ? out.version : 0) < CURRENT_VERSION) {
     out.version = CURRENT_VERSION;
   }
@@ -633,6 +684,66 @@ function normalizeMailbox(value) {
     out.push({ id, date, title, content, read, type });
   }
   return out;
+}
+
+function normalizeUnlockedVariants(val) {
+  if (!Array.isArray(val)) return ["default"];
+  const out = val.filter(v => typeof v === "string" && v);
+  if (!out.includes("default")) out.unshift("default");
+  return out;
+}
+
+function normalizeVirtualPetConfig(val) {
+  const d = {
+    hungerDecayRate: 0.5,
+    fatigueIncreaseRate: 1.0,
+    fatigueDecayRate: 2.0,
+    affectionIncreaseRate: 5.0,
+    affectionDecayRate: 0.01,
+    pomodoroFocusFatigueOffset: 20.0,
+    lateNightStartHour: 23,
+    lateNightEndHour: 5,
+    lateNightState: "dozing",
+    lateNightWarningIntervalMs: 900000,
+    doubleClickReaction: "double",
+    customPetLines: "",
+    customFeedLines: "",
+    customLowAffectionLines: "",
+    customHungryLines: "",
+    customExhaustedLines: "",
+    customLateNightLines: "",
+  };
+  if (!val || typeof val !== "object" || Array.isArray(val)) return d;
+  return {
+    hungerDecayRate: typeof val.hungerDecayRate === "number" ? val.hungerDecayRate : 0.5,
+    fatigueIncreaseRate: typeof val.fatigueIncreaseRate === "number" ? val.fatigueIncreaseRate : 1.0,
+    fatigueDecayRate: typeof val.fatigueDecayRate === "number" ? val.fatigueDecayRate : 2.0,
+    affectionIncreaseRate: typeof val.affectionIncreaseRate === "number" ? val.affectionIncreaseRate : 5.0,
+    affectionDecayRate: typeof val.affectionDecayRate === "number" ? val.affectionDecayRate : 0.01,
+    pomodoroFocusFatigueOffset: typeof val.pomodoroFocusFatigueOffset === "number" ? val.pomodoroFocusFatigueOffset : 20.0,
+    lateNightStartHour: typeof val.lateNightStartHour === "number" ? val.lateNightStartHour : 23,
+    lateNightEndHour: typeof val.lateNightEndHour === "number" ? val.lateNightEndHour : 5,
+    lateNightState: typeof val.lateNightState === "string" ? val.lateNightState : "dozing",
+    lateNightWarningIntervalMs: typeof val.lateNightWarningIntervalMs === "number" ? val.lateNightWarningIntervalMs : 900000,
+    doubleClickReaction: typeof val.doubleClickReaction === "string" ? val.doubleClickReaction : "double",
+    customPetLines: typeof val.customPetLines === "string" ? val.customPetLines : "",
+    customFeedLines: typeof val.customFeedLines === "string" ? val.customFeedLines : "",
+    customLowAffectionLines: typeof val.customLowAffectionLines === "string" ? val.customLowAffectionLines : "",
+    customHungryLines: typeof val.customHungryLines === "string" ? val.customHungryLines : "",
+    customExhaustedLines: typeof val.customExhaustedLines === "string" ? val.customExhaustedLines : "",
+    customLateNightLines: typeof val.customLateNightLines === "string" ? val.customLateNightLines : "",
+  };
+}
+
+function normalizeVirtualPetStats(val) {
+  const d = { hunger: 20, fatigue: 0, affection: 50, lastUpdateAt: Date.now() };
+  if (!val || typeof val !== "object" || Array.isArray(val)) return d;
+  return {
+    hunger: typeof val.hunger === "number" ? Math.max(0, Math.min(100, val.hunger)) : 20,
+    fatigue: typeof val.fatigue === "number" ? Math.max(0, Math.min(100, val.fatigue)) : 0,
+    affection: typeof val.affection === "number" ? Math.max(0, Math.min(100, val.affection)) : 50,
+    lastUpdateAt: typeof val.lastUpdateAt === "number" ? val.lastUpdateAt : Date.now(),
+  };
 }
 
 function normalizeFlowGuard(value) {

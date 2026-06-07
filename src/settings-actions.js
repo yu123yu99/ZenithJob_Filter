@@ -410,6 +410,9 @@ const updateRegistry = {
 
   flowGuard: requirePlainObject("flowGuard"),
   pomodoro: requirePlainObject("pomodoro"),
+  virtualPetEnabled: requireBoolean("virtualPetEnabled"),
+  virtualPetConfig: requirePlainObject("virtualPetConfig"),
+  virtualPetStats: requirePlainObject("virtualPetStats"),
   moodHistory(value) {
     if (!value || typeof value !== "object" || Array.isArray(value)) {
       return { status: "error", message: "moodHistory must be a plain object" };
@@ -753,6 +756,13 @@ function setThemeSelection(payload, deps) {
   const currentOverrides = snapshot.themeOverrides || {};
   const targetVariant = variantIdInput || currentVariantMap[themeId] || "default";
   const targetOverrideMap = currentOverrides[themeId] || null;
+
+  // Skin Unlock Enforcement
+  const isPetEnabled = snapshot.virtualPetEnabled !== false;
+  const unlockedVariants = snapshot.unlockedVariants || ["default"];
+  if (isPetEnabled && !unlockedVariants.includes(targetVariant)) {
+    return { status: "error", message: `Variant "${targetVariant}" is locked. Complete more Pomodoros to unlock it!` };
+  }
 
   let resolved;
   try {

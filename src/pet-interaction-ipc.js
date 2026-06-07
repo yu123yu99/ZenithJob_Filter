@@ -59,6 +59,12 @@ function registerPetInteractionIpc(options = {}) {
 
   on("show-context-menu", showContextMenu);
   on("drag-move", () => moveWindowForDrag());
+  on("report-pet-interaction", (_event, action) => {
+    if (action === "pet") {
+      const virtualPet = require("./virtual-pet");
+      virtualPet.pet();
+    }
+  });
 
   on("pause-cursor-polling", () => {
     setIdlePaused(true);
