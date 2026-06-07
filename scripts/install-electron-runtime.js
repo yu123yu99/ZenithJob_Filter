@@ -66,19 +66,35 @@ async function installElectronRuntime(options = {}) {
   return { ok: true, existing: false, path: executablePath };
 }
 
+async function runInstallElectronCli(options = {}) {
+  const install = options.installElectronRuntime || installElectronRuntime;
+  const setIntervalImpl = options.setInterval || setInterval;
+  const clearIntervalImpl = options.clearInterval || clearInterval;
+  const stdout = options.stdout || process.stdout;
+  const stderr = options.stderr || process.stderr;
+  const processRef = options.process || process;
+  const keepAliveHandle = setIntervalImpl(() => {}, 1000);
+
+  try {
+    const result = await install();
+    stdout.write(`Electron runtime ready: ${result.path}\n`);
+    return result;
+  } catch (error) {
+    stderr.write(`${error.stack || error.message}\n`);
+    processRef.exitCode = 1;
+    return { ok: false, error };
+  } finally {
+    clearIntervalImpl(keepAliveHandle);
+  }
+}
+
 if (require.main === module) {
-  installElectronRuntime()
-    .then((result) => {
-      process.stdout.write(`Electron runtime ready: ${result.path}\n`);
-    })
-    .catch((error) => {
-      process.stderr.write(`${error.stack || error.message}\n`);
-      process.exitCode = 1;
-    });
+  runInstallElectronCli();
 }
 
 module.exports = {
   getPlatformExecutable,
   installElectronRuntime,
   resolveElectronPackageRoot,
+  runInstallElectronCli,
 };

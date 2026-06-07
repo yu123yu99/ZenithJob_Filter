@@ -107,3 +107,28 @@ test("installElectronRuntime reports download and binary verification failures",
     /executable was not found/
   );
 });
+
+test("runInstallElectronCli keeps Node alive until installation settles", async () => {
+  const writes = [];
+  const cleared = [];
+  let resolveInstall;
+  const installPromise = new Promise((resolve) => {
+    resolveInstall = resolve;
+  });
+
+  const completion = installer.runInstallElectronCli({
+    installElectronRuntime: () => installPromise,
+    setInterval: () => 42,
+    clearInterval: (handle) => cleared.push(handle),
+    stdout: { write: (text) => writes.push(["stdout", text]) },
+    stderr: { write: (text) => writes.push(["stderr", text]) },
+    process: { exitCode: 0 },
+  });
+
+  assert.deepEqual(cleared, []);
+  resolveInstall({ ok: true, path: "/runtime/electron" });
+  await completion;
+
+  assert.deepEqual(cleared, [42]);
+  assert.deepEqual(writes, [["stdout", "Electron runtime ready: /runtime/electron\n"]]);
+});
