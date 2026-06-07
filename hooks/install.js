@@ -115,8 +115,14 @@ function getWindowsClaudePathSuffixes(pathExtEnv) {
   return suffixes;
 }
 
+function getPathApi(platform, override) {
+  if (override) return override;
+  return platform === "win32" ? path.win32 : path.posix;
+}
+
 function getClaudePathCandidates(options = {}) {
   const platform = options.platform || process.platform;
+  const pathApi = getPathApi(platform, options.pathApi);
   const pathEnv = options.pathEnv !== undefined ? options.pathEnv : process.env.PATH;
   const existsSync = options.existsSync || fs.existsSync;
 
@@ -135,7 +141,7 @@ function getClaudePathCandidates(options = {}) {
     if (!dir) continue;
 
     for (const suffix of suffixes) {
-      const candidate = path.join(dir, `claude${suffix}`);
+      const candidate = pathApi.join(dir, `claude${suffix}`);
       const key = platform === "win32" ? candidate.toLowerCase() : candidate;
       if (seen.has(key)) continue;
       seen.add(key);
@@ -151,6 +157,7 @@ function getClaudePathCandidates(options = {}) {
 
 async function getClaudePathCandidatesAsync(options = {}) {
   const platform = options.platform || process.platform;
+  const pathApi = getPathApi(platform, options.pathApi);
   const pathEnv = options.pathEnv !== undefined ? options.pathEnv : process.env.PATH;
   const access = options.access || fs.promises.access.bind(fs.promises);
 
@@ -169,7 +176,7 @@ async function getClaudePathCandidatesAsync(options = {}) {
     if (!dir) continue;
 
     for (const suffix of suffixes) {
-      const candidate = path.join(dir, `claude${suffix}`);
+      const candidate = pathApi.join(dir, `claude${suffix}`);
       const key = platform === "win32" ? candidate.toLowerCase() : candidate;
       if (seen.has(key)) continue;
       seen.add(key);
@@ -186,12 +193,13 @@ async function getClaudePathCandidatesAsync(options = {}) {
 
 function getClaudePackageJsonCandidates(candidatePath, options = {}) {
   const platform = options.platform || process.platform;
+  const pathApi = getPathApi(platform, options.pathApi);
   const existsSync = options.existsSync || fs.existsSync;
   const readFileSync = options.readFileSync || fs.readFileSync;
   const realpathSync = options.realpathSync || fs.realpathSync;
   const statSync = options.statSync || fs.statSync;
 
-  if (!path.isAbsolute(candidatePath)) return [];
+  if (!pathApi.isAbsolute(candidatePath)) return [];
 
   const candidates = [];
   const seen = new Set();
@@ -206,12 +214,12 @@ function getClaudePackageJsonCandidates(candidatePath, options = {}) {
     } catch {}
   };
 
-  const candidateDir = path.dirname(candidatePath);
-  addCandidate(path.join(candidateDir, ...CLAUDE_PACKAGE_JSON_SEGMENTS));
+  const candidateDir = pathApi.dirname(candidatePath);
+  addCandidate(pathApi.join(candidateDir, ...CLAUDE_PACKAGE_JSON_SEGMENTS));
 
   try {
     const resolvedPath = realpathSync(candidatePath);
-    addCandidate(path.join(path.dirname(resolvedPath), "package.json"));
+    addCandidate(pathApi.join(pathApi.dirname(resolvedPath), "package.json"));
   } catch {}
 
   try {
@@ -222,8 +230,8 @@ function getClaudePackageJsonCandidates(candidatePath, options = {}) {
       const shimSource = readFileSync(candidatePath, "utf8");
       const shimMatch = shimSource.match(CLAUDE_SHIM_CLI_PATTERN);
       if (shimMatch) {
-        const cliPath = path.resolve(candidateDir, shimMatch[0].replace(/[\\/]/g, path.sep));
-        addCandidate(path.join(path.dirname(cliPath), "package.json"));
+        const cliPath = pathApi.resolve(candidateDir, shimMatch[0].replace(/[\\/]/g, pathApi.sep));
+        addCandidate(pathApi.join(pathApi.dirname(cliPath), "package.json"));
       }
     }
   } catch {}
@@ -233,12 +241,13 @@ function getClaudePackageJsonCandidates(candidatePath, options = {}) {
 
 async function getClaudePackageJsonCandidatesAsync(candidatePath, options = {}) {
   const platform = options.platform || process.platform;
+  const pathApi = getPathApi(platform, options.pathApi);
   const access = options.access || fs.promises.access.bind(fs.promises);
   const readFile = options.readFile || fs.promises.readFile.bind(fs.promises);
   const realpath = options.realpath || fs.promises.realpath.bind(fs.promises);
   const stat = options.stat || fs.promises.stat.bind(fs.promises);
 
-  if (!path.isAbsolute(candidatePath)) return [];
+  if (!pathApi.isAbsolute(candidatePath)) return [];
 
   const candidates = [];
   const seen = new Set();
@@ -254,12 +263,12 @@ async function getClaudePackageJsonCandidatesAsync(candidatePath, options = {}) 
     } catch {}
   };
 
-  const candidateDir = path.dirname(candidatePath);
-  await addCandidate(path.join(candidateDir, ...CLAUDE_PACKAGE_JSON_SEGMENTS));
+  const candidateDir = pathApi.dirname(candidatePath);
+  await addCandidate(pathApi.join(candidateDir, ...CLAUDE_PACKAGE_JSON_SEGMENTS));
 
   try {
     const resolvedPath = await realpath(candidatePath);
-    await addCandidate(path.join(path.dirname(resolvedPath), "package.json"));
+    await addCandidate(pathApi.join(pathApi.dirname(resolvedPath), "package.json"));
   } catch {}
 
   try {
@@ -269,8 +278,8 @@ async function getClaudePackageJsonCandidatesAsync(candidatePath, options = {}) 
       const shimSource = await readFile(candidatePath, "utf8");
       const shimMatch = String(shimSource).match(CLAUDE_SHIM_CLI_PATTERN);
       if (shimMatch) {
-        const cliPath = path.resolve(candidateDir, shimMatch[0].replace(/[\\/]/g, path.sep));
-        await addCandidate(path.join(path.dirname(cliPath), "package.json"));
+        const cliPath = pathApi.resolve(candidateDir, shimMatch[0].replace(/[\\/]/g, pathApi.sep));
+        await addCandidate(pathApi.join(pathApi.dirname(cliPath), "package.json"));
       }
     }
   } catch {}
@@ -335,14 +344,15 @@ async function readClaudeVersionFallbackAsync(candidatePath, options = {}) {
  */
 function getClaudeVersion(options = {}) {
   const platform = options.platform || process.platform;
+  const pathApi = getPathApi(platform, options.pathApi);
   const homeDir = options.homeDir || os.homedir();
   const execFileSync = options.execFileSync || require("child_process").execFileSync;
   const candidates = [];
 
   if (platform === "darwin") {
     candidates.push(
-      path.join(homeDir, ".local", "bin", "claude"),
-      path.join(homeDir, ".claude", "local", "claude"),
+      pathApi.join(homeDir, ".local", "bin", "claude"),
+      pathApi.join(homeDir, ".claude", "local", "claude"),
       "/opt/homebrew/bin/claude",
       "/usr/local/bin/claude"
     );
@@ -389,6 +399,7 @@ async function getClaudeVersionAsync(options = {}) {
 
   const compute = async () => {
     const platform = options.platform || process.platform;
+    const pathApi = getPathApi(platform, options.pathApi);
     const homeDir = options.homeDir || os.homedir();
     const execFile = options.execFile || ((command, args, execOptions) => new Promise((resolve, reject) => {
       childProcess.execFile(command, args, execOptions, (err, stdout, stderr) => {
@@ -403,8 +414,8 @@ async function getClaudeVersionAsync(options = {}) {
     if (!candidates.length) {
       if (platform === "darwin") {
         candidates.push(
-          path.join(homeDir, ".local", "bin", "claude"),
-          path.join(homeDir, ".claude", "local", "claude"),
+          pathApi.join(homeDir, ".local", "bin", "claude"),
+          pathApi.join(homeDir, ".claude", "local", "claude"),
           "/opt/homebrew/bin/claude",
           "/usr/local/bin/claude"
         );

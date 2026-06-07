@@ -143,18 +143,19 @@ function formatHookCommand(nodeBin, scriptPath, platformOverride) {
 
 function getKiroCliCandidates(homeDir = os.homedir(), platformOverride, env = process.env) {
   const platform = platformOverride || process.platform;
+  const pathApi = platform === "win32" ? path.win32 : path.posix;
   if (platform === "win32") {
-    const localAppData = env.LOCALAPPDATA || path.join(homeDir, "AppData", "Local");
+    const localAppData = env.LOCALAPPDATA || pathApi.join(homeDir, "AppData", "Local");
     const programFiles = env.ProgramFiles || "C:\\Program Files";
     return [
-      path.join(localAppData, "Kiro-Cli", "kiro-cli.exe"),
-      path.join(programFiles, "Kiro-Cli", "kiro-cli.exe"),
+      pathApi.join(localAppData, "Kiro-Cli", "kiro-cli.exe"),
+      pathApi.join(programFiles, "Kiro-Cli", "kiro-cli.exe"),
       "kiro-cli.exe",
       "kiro-cli",
     ];
   }
   return [
-    path.join(homeDir, ".local", "bin", "kiro-cli"),
+    pathApi.join(homeDir, ".local", "bin", "kiro-cli"),
     "/opt/homebrew/bin/kiro-cli",
     "/usr/local/bin/kiro-cli",
     "kiro-cli",

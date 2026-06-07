@@ -15,10 +15,24 @@ describe("package build config", () => {
   it("exposes syntax and coverage quality commands", () => {
     assert.strictEqual(pkg.scripts["check:syntax"], "node scripts/check-js-syntax.js");
     assert.strictEqual(pkg.scripts["test:coverage"], "node test/run-tests.js --coverage");
-    assert.ok(
-      fs.existsSync(path.join(ROOT, "scripts", "check-js-syntax.js")),
-      "the configured syntax checker must be tracked in the repository"
-    );
+    const gitignore = fs.readFileSync(path.join(ROOT, ".gitignore"), "utf8");
+    const referencedScripts = new Set();
+    for (const command of Object.values(pkg.scripts)) {
+      for (const match of command.matchAll(/\bnode\s+(scripts\/[^\s]+\.js)\b/g)) {
+        referencedScripts.add(match[1]);
+      }
+    }
+    for (const scriptPath of referencedScripts) {
+      assert.ok(
+        fs.existsSync(path.join(ROOT, ...scriptPath.split("/"))),
+        `configured script must exist: ${scriptPath}`
+      );
+      assert.match(
+        gitignore,
+        new RegExp(`^!${scriptPath.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`, "m"),
+        `configured script must be exempted from scripts/*: ${scriptPath}`
+      );
+    }
     const runner = fs.readFileSync(path.join(ROOT, "test", "run-tests.js"), "utf8");
     assert.match(runner, /--test-coverage-lines=80/);
     assert.match(runner, /--test-coverage-branches=65/);
@@ -268,6 +282,7 @@ describe("package build config", () => {
       assert.match(workflow, /actions\/checkout@v\d+/);
       assert.match(workflow, /actions\/setup-node@v\d+/);
       assert.match(workflow, /\bnpm ci\b/);
+      assert.match(workflow, /\bnpm rebuild electron\b/);
       assert.match(workflow, /\bnpm run check:syntax\b/);
       assert.match(workflow, /\bnpm run test:coverage\b/);
       assert.match(workflow, /windows-latest/);
