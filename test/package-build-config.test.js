@@ -291,6 +291,16 @@ describe("package build config", () => {
       assert.match(workflow, /actions\/upload-artifact@v4/);
     });
 
+    it("disables macOS signing when release signing secrets are absent", () => {
+      const workflow = fs.readFileSync(path.join(ROOT, ".github", "workflows", "build.yml"), "utf8");
+      const macBuildIndex = workflow.indexOf("Build Mac");
+      assert.ok(macBuildIndex >= 0, "workflow should define a Build Mac step");
+      const macBuildBlock = workflow.slice(macBuildIndex, workflow.indexOf("- name: Build Linux", macBuildIndex));
+      assert.match(macBuildBlock, /if \[ -z "\$\{CSC_LINK:-\}" \]; then/);
+      assert.match(macBuildBlock, /unset CSC_LINK CSC_KEY_PASSWORD APPLE_ID APPLE_APP_SPECIFIC_PASSWORD APPLE_TEAM_ID/);
+      assert.match(macBuildBlock, /export CSC_IDENTITY_AUTO_DISCOVERY=false/);
+    });
+
     it("publishes GitHub releases only for version tags", () => {
       const workflow = fs.readFileSync(path.join(ROOT, ".github", "workflows", "build.yml"), "utf8");
       const releaseIndex = findWorkflowJobIndex(workflow, "release");
