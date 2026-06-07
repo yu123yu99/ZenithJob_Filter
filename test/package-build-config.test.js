@@ -15,6 +15,10 @@ describe("package build config", () => {
   it("exposes syntax and coverage quality commands", () => {
     assert.strictEqual(pkg.scripts["check:syntax"], "node scripts/check-js-syntax.js");
     assert.strictEqual(pkg.scripts["test:coverage"], "node test/run-tests.js --coverage");
+    assert.ok(
+      fs.existsSync(path.join(ROOT, "scripts", "check-js-syntax.js")),
+      "the configured syntax checker must be tracked in the repository"
+    );
     const runner = fs.readFileSync(path.join(ROOT, "test", "run-tests.js"), "utf8");
     assert.match(runner, /--test-coverage-lines=80/);
     assert.match(runner, /--test-coverage-branches=65/);
