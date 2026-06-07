@@ -11,6 +11,7 @@ const {
 } = require("./server-permission-utils");
 const { resolveHookAgentId } = require("./server-agent-id");
 const { resolveCodexOfficialHookState } = require("./server-codex-official-turns");
+const { normalizeSessionId } = require("./session-id");
 
 // /state POST body size cap. Raised from 1024 to 4096 to give new fields
 // (session_title) headroom on top of cwd / pid_chain / host / etc. Still a
@@ -146,7 +147,7 @@ function handleStatePost(req, res, options) {
         return;
       }
       if (ctx.STATE_SVGS[state]) {
-        const sid = session_id || "default";
+        const sid = normalizeSessionId(session_id);
         const codexHookState = resolveCodexOfficialHookState(
           data,
           state,

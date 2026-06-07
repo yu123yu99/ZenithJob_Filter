@@ -89,6 +89,8 @@ contextBridge.exposeInMainWorld("settingsAPI", {
   sendQuickCommand: (payload) => ipcRenderer.invoke("settings:send-quick-command", payload),
   openExternal: (url) => ipcRenderer.invoke("settings:open-external", url),
   listThemes: () => ipcRenderer.invoke("settings:list-themes"),
+  listRegistryThemes: () => ipcRenderer.invoke("settings:list-registry-themes"),
+  downloadRegistryTheme: (payload) => ipcRenderer.invoke("settings:download-registry-theme", payload),
   openUserThemesDir: () => ipcRenderer.invoke("settings:open-user-themes-dir"),
   importUserThemeZip: () => ipcRenderer.invoke("settings:import-user-theme-zip"),
   refreshCodexPets: () => ipcRenderer.invoke("settings:refresh-codex-pets"),
@@ -123,6 +125,14 @@ contextBridge.exposeInMainWorld("settingsAPI", {
     if (typeof cb !== "function") return () => {};
     hardwareBuddyStatusListeners.add(cb);
     return () => hardwareBuddyStatusListeners.delete(cb);
+  },
+  onThemeDownloadProgress: (cb) => {
+    if (typeof cb !== "function") return () => {};
+    const listener = (_event, payload) => {
+      try { cb(payload); } catch (err) { console.warn("theme download progress listener threw:", err); }
+    };
+    ipcRenderer.on("settings:theme-download-progress", listener);
+    return () => ipcRenderer.removeListener("settings:theme-download-progress", listener);
   },
 });
 

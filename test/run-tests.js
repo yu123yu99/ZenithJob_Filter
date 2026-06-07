@@ -7,13 +7,25 @@ const files = readdirSync(testDir)
   .filter((name) => name.endsWith(".test.js"))
   .sort()
   .map((name) => path.join(testDir, name));
+const useCoverage = process.argv.includes("--coverage");
 
 if (files.length === 0) {
   console.error("No test/*.test.js files found.");
   process.exit(1);
 }
 
-const result = spawnSync(process.execPath, ["--test", ...files], {
+const nodeArgs = [];
+if (useCoverage) {
+  nodeArgs.push(
+    "--experimental-test-coverage",
+    "--test-coverage-lines=80",
+    "--test-coverage-branches=65",
+    "--test-coverage-functions=75"
+  );
+}
+nodeArgs.push("--test", ...files);
+
+const result = spawnSync(process.execPath, nodeArgs, {
   stdio: "inherit",
 });
 

@@ -159,6 +159,20 @@ describe("server-route-state POST", () => {
     ]]);
   });
 
+  it("normalizes session ids before storing or rendering them", async () => {
+    const res = await callStatePost(JSON.stringify({
+      state: "working",
+      session_id: `  sid\u0000\u0007-${"x".repeat(400)}  `,
+      event: "PreToolUse",
+    }));
+
+    assert.strictEqual(res.statusCode, 200);
+    const sid = res.calls.updateSession[0][0];
+    assert.ok(!/[\u0000-\u001f\u007f]/.test(sid));
+    assert.ok(sid.startsWith("sid-"));
+    assert.ok(sid.length <= 256);
+  });
+
   it("passes assistant last output metadata to updateSession", async () => {
     const res = await callStatePost(JSON.stringify({
       state: "attention",

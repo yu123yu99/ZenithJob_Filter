@@ -4,9 +4,14 @@
 const http = require("http");
 const {
   DEFAULT_SERVER_PORT,
+  CLAWD_SERVER_HEADER,
+  CLAWD_SERVER_ID,
   RUNTIME_CONFIG_PATH,
   clearRuntimeConfig,
+  ensureHookAuthToken,
   getPortCandidates,
+  isHookRequestAuthorized,
+  normalizeHookAuthToken,
   readRuntimePort,
   writeRuntimeConfig,
 } = require("../hooks/server-config");
@@ -59,6 +64,7 @@ const CLAUDE_HOOK_GUARD_NOTICE_TTL_MS = 30 * 60 * 1000;
 
 let httpServer = null;
 let activeServerPort = null;
+let hookAuthToken = null;
 let lastClaudeHookGuardNotice = null;
 const codexOfficialTurns = new Map();
 const recentHookEvents = new Map();
@@ -233,17 +239,43 @@ function stopClaudeSettingsWatcher() {
 }
 
 function startHttpServer() {
+  hookAuthToken = normalizeHookAuthToken(ctx.hookAuthToken) || ensureHookAuthToken();
+  if (!hookAuthToken) {
+    console.error("Clawd hook server disabled: failed to initialize authentication token");
+    return false;
+  }
+
   httpServer = createHttpServer((req, res) => {
-    if (req.method === "GET" && req.url === "/state") {
+    let routePath;
+    try {
+      routePath = new URL(req.url || "/", "http://127.0.0.1").pathname;
+    } catch {
+      res.writeHead(400);
+      res.end();
+      return;
+    }
+
+    if (req.method === "GET" && routePath === "/state") {
       sendStateHealthResponse(res, { getHookServerPort });
-    } else if (req.method === "POST" && req.url === "/state") {
+    } else if (
+      req.method === "POST"
+      && (routePath === "/state" || routePath === "/permission")
+      && !isHookRequestAuthorized(req, hookAuthToken)
+    ) {
+      res.writeHead(401, {
+        [CLAWD_SERVER_HEADER]: CLAWD_SERVER_ID,
+        "Content-Type": "application/json; charset=utf-8",
+        "Cache-Control": "no-store",
+      });
+      res.end(JSON.stringify({ error: "unauthorized" }));
+    } else if (req.method === "POST" && routePath === "/state") {
       handleStatePost(req, res, {
         ctx,
         createRequestHookRecorder,
         shouldDropForDnd,
         codexOfficialTurns,
       });
-    } else if (req.method === "POST" && req.url === "/permission") {
+    } else if (req.method === "POST" && routePath === "/permission") {
       handlePermissionPost(req, res, {
         ctx,
         createRequestHookRecorder,
@@ -285,6 +317,7 @@ function startHttpServer() {
   });
 
   httpServer.listen(listenPorts[listenIndex], "127.0.0.1");
+  return true;
 }
 
 function cleanup() {
@@ -292,6 +325,7 @@ function cleanup() {
   clearClaudeHookGuardStatus();
   stopClaudeSettingsWatcher();
   if (httpServer) httpServer.close();
+  hookAuthToken = null;
 }
 
 return {

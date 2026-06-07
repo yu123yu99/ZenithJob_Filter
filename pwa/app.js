@@ -35,13 +35,12 @@
   var MAX_HISTORY = 5;
   var MAX_LOG_LINES = 200;
   var _logBuffer = [];
+  var security = window.ClawdPwaSecurity;
 
   // === Utilities ===
 
   function esc(str) {
-    var d = document.createElement("div");
-    d.textContent = str;
-    return d.innerHTML;
+    return security.escapeHtml(str);
   }
 
   function icon(name) {
@@ -239,15 +238,25 @@
     _setState(state) { this.state = state; if (this.onStateChange) this.onStateChange(state); }
 
     _saveToHistory(config) {
-      var history = []; try { history = JSON.parse(localStorage.getItem("clawd-history") || "[]"); } catch {}
-      var entry = { host: config.host, port: config.port, token: config.token, timestamp: Date.now() };
-      var filtered = history.filter(function(h) { return h.host !== config.host || h.port !== config.port; });
-      filtered.unshift(entry);
-      localStorage.setItem("clawd-history", JSON.stringify(filtered.slice(0, MAX_HISTORY)));
+      security.persistConnection(config, {
+        localStorage: localStorage,
+        sessionStorage: sessionStorage,
+        maxHistory: MAX_HISTORY,
+      });
     }
 
-    getHistory() { try { return JSON.parse(localStorage.getItem("clawd-history") || "[]"); } catch { return []; } }
-    deleteHistory(index) { var h = this.getHistory(); h.splice(index, 1); localStorage.setItem("clawd-history", JSON.stringify(h)); }
+    getHistory() {
+      return security.readConnectionHistory({
+        localStorage: localStorage,
+        sessionStorage: sessionStorage,
+      });
+    }
+    deleteHistory(index) {
+      security.deleteConnectionHistory(index, {
+        localStorage: localStorage,
+        sessionStorage: sessionStorage,
+      });
+    }
 
     _bindVisibility() {
       var self = this;
@@ -345,14 +354,14 @@
       var html = '<div class="session-card">';
       html += '<div class="card-header"><div class="card-agent"><div class="agent-dot"></div>';
       html += '<span class="agent-name">' + esc(agentLabel) + '</span></div>';
-      html += '<span class="state-badge ' + stateKey + '">' + config.label + '</span></div>';
+      html += '<span class="state-badge ' + esc(stateKey) + '">' + config.label + '</span></div>';
       if (sessionTitle) html += '<div class="card-title">' + esc(sessionTitle) + '</div>';
       html += '<div class="card-meta">';
       if (s.basename) { html += '<span class="meta-item mono">' + icon("folder") + '<span>' + esc(s.basename) + '</span></span>'; }
       if (s.updatedAt) { html += '<span class="meta-sep">&middot;</span><span class="meta-item meta-time" data-ts="' + s.updatedAt + '">' + formatAgo(s.updatedAt) + '</span>'; }
       html += '</div>';
       html += '<div class="card-divider"></div>';
-      html += '<div class="card-footer" data-sid="' + sid + '"><div class="footer-events">' + icon("activity") + '<span>最近事件</span>';
+      html += '<div class="card-footer" data-sid="' + esc(sid) + '"><div class="footer-events">' + icon("activity") + '<span>最近事件</span>';
       if (events.length) html += '<span class="event-count">' + events.length + '</span>';
       html += '</div><span class="footer-chevron">' + (isExpanded ? icon("collapse") : icon("expand")) + '</span></div>';
       if (events.length) html += this._renderEvents(events, isExpanded, this._animatingSid === sid);
@@ -475,6 +484,7 @@
       var urlPort = params.get("port");
       var urlToken = params.get("token");
       if (urlHost && urlPort && urlToken) {
+        security.stripPairingQuery(window.location, window.history);
         this.connection.connect({ host: urlHost, port: parseInt(urlPort, 10), token: urlToken });
         return;
       }

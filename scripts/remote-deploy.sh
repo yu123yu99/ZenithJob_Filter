@@ -130,6 +130,7 @@ REMOTE_NODE_PROBE_SCRIPT
 
 # Files to deploy
 FILES=(
+  "$HOOKS_DIR/hook-auth.js"
   "$HOOKS_DIR/server-config.js"
   "$HOOKS_DIR/json-utils.js"
   "$HOOKS_DIR/shared-process.js"
@@ -175,12 +176,23 @@ for f in "${FILES[@]}"; do
   fi
 done
 
+HOOK_AUTH_TOKEN=$(node -e "
+  const auth = require(process.argv[1]);
+  const token = auth.ensureHookAuthToken();
+  if (!token) process.exit(1);
+  process.stdout.write(token);
+" "$HOOKS_DIR/hook-auth.js") || {
+  echo "ERROR: Failed to initialize local hook authentication token"
+  exit 1
+}
+
 # ── Remote prerequisites ──
 
 echo "Checking remote prerequisites..."
 
-# Create remote directory
-ssh "$SSH_TARGET" "mkdir -p ~/.claude/hooks" || {
+# Create remote directories and write the shared token through stdin.
+printf '%s\n' "$HOOK_AUTH_TOKEN" | ssh "$SSH_TARGET" \
+  "umask 077; mkdir -p ~/.claude/hooks ~/.clawd; cat > ~/.clawd/hook-token; chmod 600 ~/.clawd/hook-token" || {
   echo "ERROR: Failed to create remote directory"
   exit 1
 }

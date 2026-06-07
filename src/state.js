@@ -1,6 +1,7 @@
 // src/state.js — State machine + session management + DND + wake poll
 // Extracted from main.js L158-240, L299-505, L544-960
 
+const virtualPet = require("./virtual-pet");
 let screen;
 try { ({ screen } = require("electron")); } catch { screen = null; }
 const {
@@ -1009,6 +1010,9 @@ function promoteCompletion(sessionId) {
 // (sessionTitle, etc.) don't keep extending the argument list.
 function updateSession(sessionId, state, event, opts = {}) {
   try {
+    if (state !== "idle" && state !== "sleeping" && state !== "dozing") {
+      virtualPet.recordActivity(3.0);
+    }
   const {
     sourcePid = null,
     wtHwnd = null,
@@ -1782,6 +1786,17 @@ function resolveDisplayState() {
     const resPri = STATE_PRIORITY[resolved] || 0;
     if (fgPri > resPri) {
       resolved = flowGuardState;
+    }
+  }
+
+  if (typeof ctx.getVirtualPetState === "function") {
+    const petState = ctx.getVirtualPetState(resolved);
+    if (petState) {
+      const petPri = STATE_PRIORITY[petState] || 0;
+      const resPri = STATE_PRIORITY[resolved] || 0;
+      if (petPri > resPri) {
+        resolved = petState;
+      }
     }
   }
 

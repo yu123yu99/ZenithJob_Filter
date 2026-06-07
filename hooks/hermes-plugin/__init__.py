@@ -121,6 +121,20 @@ def _runtime_path() -> Path:
     return Path.home() / ".clawd" / "runtime.json"
 
 
+def _hook_auth_token_path() -> Path:
+    return Path.home() / ".clawd" / "hook-token"
+
+
+def _read_hook_auth_token() -> str:
+    try:
+        token = _hook_auth_token_path().read_text(encoding="utf-8").strip().lower()
+        if len(token) == 64 and all(char in "0123456789abcdef" for char in token):
+            return token
+    except Exception:
+        pass
+    return ""
+
+
 def _utc_now() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="milliseconds")
 
@@ -213,10 +227,14 @@ def _post_state(body: Dict[str, Any]) -> None:
         })
         return
 
+    hook_auth_token = _read_hook_auth_token()
+    if not hook_auth_token:
+        return
     payload = json.dumps(body).encode("utf-8")
     headers = {
         "Content-Type": "application/json",
         "Content-Length": str(len(payload)),
+        "X-Clawd-Hook-Token": hook_auth_token,
     }
     for port in _port_candidates():
         req = request.Request(
@@ -282,6 +300,9 @@ def _post_permission(tool_name: str, tool_input: dict, session_id: str, platform
         })
         return None
 
+    hook_auth_token = _read_hook_auth_token()
+    if not hook_auth_token:
+        return None
     payload_dict: Dict[str, Any] = {
         "agent_id": AGENT_ID,
         "tool_name": tool_name,
@@ -296,6 +317,7 @@ def _post_permission(tool_name: str, tool_input: dict, session_id: str, platform
     headers = {
         "Content-Type": "application/json",
         "Content-Length": str(len(payload)),
+        "X-Clawd-Hook-Token": hook_auth_token,
     }
     for port in _port_candidates():
         # ── Short probe — verify Clawd is on this port before the long POST ──

@@ -2,6 +2,16 @@ const fs = require("fs");
 const http = require("http");
 const os = require("os");
 const path = require("path");
+const {
+  HOOK_AUTH_HEADER,
+  HOOK_AUTH_QUERY_PARAM,
+  HOOK_AUTH_TOKEN_PATH,
+  buildHookAuthHeaders: buildHeadersForToken,
+  ensureHookAuthToken,
+  isHookRequestAuthorized,
+  normalizeHookAuthToken,
+  readHookAuthToken,
+} = require("./hook-auth");
 
 const CLAWD_SERVER_ID = "clawd-on-desk";
 const CLAWD_SERVER_HEADER = "x-clawd-server";
@@ -121,9 +131,30 @@ function splitPortCandidates(preferredPort, options = {}) {
   return { direct, fallback, all };
 }
 
-function buildPermissionUrl(port) {
+function resolveHookAuthToken(options = {}, ensureByDefault = false) {
+  if (typeof options === "string") return normalizeHookAuthToken(options);
+  const explicit = normalizeHookAuthToken(options.authToken);
+  if (explicit) return explicit;
+  const tokenPath = options.tokenPath || HOOK_AUTH_TOKEN_PATH;
+  const shouldEnsure = Object.prototype.hasOwnProperty.call(options, "ensureToken")
+    ? options.ensureToken === true
+    : ensureByDefault;
+  return shouldEnsure
+    ? ensureHookAuthToken({ tokenPath })
+    : readHookAuthToken(tokenPath);
+}
+
+function buildHookAuthHeaders(options = {}) {
+  return buildHeadersForToken(resolveHookAuthToken(options));
+}
+
+function buildPermissionUrl(port, options = {}) {
   const safePort = normalizePort(port) || DEFAULT_SERVER_PORT;
-  return `http://127.0.0.1:${safePort}${PERMISSION_PATH}`;
+  const baseUrl = `http://127.0.0.1:${safePort}${PERMISSION_PATH}`;
+  const token = resolveHookAuthToken(options, true);
+  return token
+    ? `${baseUrl}?${HOOK_AUTH_QUERY_PARAM}=${encodeURIComponent(token)}`
+    : baseUrl;
 }
 
 function readHeader(res, headerName) {
@@ -201,6 +232,7 @@ function probePort(port, timeoutMs, callback, options = {}) {
 
 function postStateToPort(port, payload, timeoutMs, callback, options = {}) {
   const httpRequest = options.httpRequest || http.request;
+  const authHeaders = buildHookAuthHeaders(options);
   const req = httpRequest(
     {
       hostname: "127.0.0.1",
@@ -210,11 +242,16 @@ function postStateToPort(port, payload, timeoutMs, callback, options = {}) {
       headers: {
         "Content-Type": "application/json",
         "Content-Length": Buffer.byteLength(payload),
+        ...authHeaders,
       },
       timeout: timeoutMs,
     },
     (res) => {
-      if (readHeader(res, CLAWD_SERVER_HEADER) === CLAWD_SERVER_ID) {
+      if (
+        res.statusCode >= 200
+        && res.statusCode < 300
+        && readHeader(res, CLAWD_SERVER_HEADER) === CLAWD_SERVER_ID
+      ) {
         res.resume();
         callback(true, port);
         return;
@@ -314,6 +351,7 @@ function postStateToRunningServer(body, options, callback) {
 
 function postPermissionToPort(port, payload, timeoutMs, callback, options = {}) {
   const httpRequest = options.httpRequest || http.request;
+  const authHeaders = buildHookAuthHeaders(options);
   let settled = false;
   const finish = (ok, responseBody = "", statusCode = 0) => {
     if (settled) return;
@@ -330,6 +368,7 @@ function postPermissionToPort(port, payload, timeoutMs, callback, options = {}) 
       headers: {
         "Content-Type": "application/json",
         "Content-Length": Buffer.byteLength(payload),
+        ...authHeaders,
       },
       timeout: timeoutMs,
     },
@@ -340,7 +379,14 @@ function postPermissionToPort(port, payload, timeoutMs, callback, options = {}) 
         if (responseBody.length < 262144) responseBody += chunk;
       });
       res.on("end", () => {
-        finish(readHeader(res, CLAWD_SERVER_HEADER) === CLAWD_SERVER_ID, responseBody, res.statusCode || 0);
+        const statusCode = res.statusCode || 0;
+        finish(
+          statusCode >= 200
+            && statusCode < 300
+            && readHeader(res, CLAWD_SERVER_HEADER) === CLAWD_SERVER_ID,
+          responseBody,
+          statusCode
+        );
       });
     }
   );
@@ -835,19 +881,27 @@ module.exports = {
   PERMISSION_PATH,
   REMOTE_HOOK_HTTP_TIMEOUT_MS,
   RUNTIME_CONFIG_PATH,
+  HOOK_AUTH_HEADER,
+  HOOK_AUTH_QUERY_PARAM,
+  HOOK_AUTH_TOKEN_PATH,
   SERVER_PORTS,
   STATE_PATH,
   buildPermissionUrl,
+  buildHookAuthHeaders,
   clearRuntimeConfig,
   discoverClawdPort,
   getPortCandidates,
   getPermissionProbeTimeoutMs,
   getStatePostTimeoutMs,
+  ensureHookAuthToken,
+  isHookRequestAuthorized,
+  normalizeHookAuthToken,
   postPermissionToPort,
   postPermissionToRunningServer,
   postStateToRunningServer,
   probePort,
   readHostPrefix,
+  readHookAuthToken,
   readRuntimePort,
   resolveNodeBin,
   resolveNodeBinAsync,

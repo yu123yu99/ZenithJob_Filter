@@ -9,6 +9,8 @@ const {
   resolveNodeBin,
   buildPermissionUrl,
   DEFAULT_SERVER_PORT,
+  HOOK_AUTH_QUERY_PARAM,
+  normalizeHookAuthToken,
   PERMISSION_PATH,
   readRuntimePort,
   SERVER_PORTS,
@@ -45,10 +47,14 @@ function isManagedPermissionUrl(value) {
   try {
     const parsed = new URL(value);
     const port = Number(parsed.port);
+    const authValues = parsed.searchParams.getAll(HOOK_AUTH_QUERY_PARAM);
+    const hasManagedAuth = authValues.length === 0
+      || (authValues.length === 1 && !!normalizeHookAuthToken(authValues[0]));
     return parsed.protocol === "http:"
       && parsed.hostname === "127.0.0.1"
       && parsed.pathname === PERMISSION_PATH
-      && parsed.search === ""
+      && hasManagedAuth
+      && Array.from(parsed.searchParams.keys()).every((key) => key === HOOK_AUTH_QUERY_PARAM)
       && parsed.hash === ""
       && SERVER_PORTS.includes(port);
   } catch {

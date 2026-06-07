@@ -24,6 +24,7 @@ let currentSvg = null;
 let currentState = null;
 let miniMode = false;
 let dndEnabled = false;
+let virtualPetConfig = {};
 
 window.hitAPI.onStateSync((data) => {
   if (data.currentSvg !== undefined) currentSvg = data.currentSvg;
@@ -33,6 +34,7 @@ window.hitAPI.onStateSync((data) => {
     area.style.cursor = miniMode ? "default" : "";
   }
   if (data.dndEnabled !== undefined) dndEnabled = data.dndEnabled;
+  if (data.virtualPetConfig !== undefined) virtualPetConfig = data.virtualPetConfig;
 });
 
 // --- Drag state ---
@@ -187,18 +189,21 @@ function handleClick(clientX) {
 
   if (clickTimer) { clearTimeout(clickTimer); clickTimer = null; }
 
-  const doubleReact = _getReaction("double");
-  const annoyedReact = _getReaction("annoyed");
-  const leftReact = _getReaction("clickLeft");
-  const rightReact = _getReaction("clickRight");
+  const doubleReactName = virtualPetConfig.doubleClickReaction || "double";
+  const doubleReact = _getReaction(doubleReactName);
+  const multiReactName = virtualPetConfig.multiClickReaction || "annoyed";
+  const multiReact = _getReaction(multiReactName);
 
-  if (clickCount >= 4 && doubleReact) {
+  if (clickCount >= 4 && multiReact) {
     clickCount = 0;
     firstClickDir = null;
     if (!canPlayReactionNow()) return;
-    const files = doubleReact.files || [doubleReact.file];
+    const files = multiReact.files || [multiReact.file];
     const file = files[Math.floor(Math.random() * files.length)];
-    playReaction(file, doubleReact.duration || 3500);
+    playReaction(file, multiReact.duration || 3500);
+    if (window.hitAPI && typeof window.hitAPI.reportPetInteraction === "function") {
+      window.hitAPI.reportPetInteraction("pet");
+    }
   } else if (clickCount >= 2) {
     clickTimer = setTimeout(() => {
       clickTimer = null;
@@ -206,11 +211,13 @@ function handleClick(clientX) {
       const dir = firstClickDir;
       firstClickDir = null;
       if (!canPlayReactionNow()) return;
-      if (annoyedReact && Math.random() < 0.5) {
-        playReaction(annoyedReact.file, annoyedReact.duration || 3500);
-      } else if (leftReact && rightReact) {
-        const react = dir === "left" ? leftReact : rightReact;
-        playReaction(react.file, react.duration || 2500);
+      if (doubleReact) {
+        const files = doubleReact.files || [doubleReact.file];
+        const file = files[Math.floor(Math.random() * files.length)];
+        playReaction(file, doubleReact.duration || 3500);
+      }
+      if (window.hitAPI && typeof window.hitAPI.reportPetInteraction === "function") {
+        window.hitAPI.reportPetInteraction("pet");
       }
     }, CLICK_WINDOW_MS);
   } else {

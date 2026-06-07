@@ -214,6 +214,19 @@ function runMainTickOnce() {
 
     if (hasActivity) {
       lastActivityAt = now;
+      if (typeof ctx.recordActivity === "function") {
+        ctx.recordActivity();
+      }
+      if (typeof ctx.virtualPetRecordActivity === "function") {
+        let weight = 0.5;
+        if (moved && lastCursorX !== null && lastCursorY !== null) {
+          const dist = Math.sqrt(Math.pow(cursor.x - lastCursorX, 2) + Math.pow(cursor.y - lastCursorY, 2));
+          weight = Math.min(2.0, dist / 100);
+        } else if (fgInfoStr && fgInfoStr !== lastForegroundWindowStr) {
+          weight = 1.5;
+        }
+        ctx.virtualPetRecordActivity(weight);
+      }
     }
 
     const prefs = ctx.getPrefs ? ctx.getPrefs() : null;
@@ -258,6 +271,10 @@ function runMainTickOnce() {
                     ctx.translate("flowGuardNotificationTitle"),
                     ctx.translate("flowGuardNotificationStretching")
                   );
+                }
+                // 功能 D: 通知宠物系统用户进入了眼部健康拉伸阶段
+                if (typeof ctx.virtualPetEyeExercise === "function") {
+                  ctx.virtualPetEyeExercise("break");
                 }
               }
             } else {

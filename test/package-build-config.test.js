@@ -12,6 +12,40 @@ function matchedByAnyGlob(globs, target) {
 }
 
 describe("package build config", () => {
+  it("exposes syntax and coverage quality commands", () => {
+    assert.strictEqual(pkg.scripts["check:syntax"], "node scripts/check-js-syntax.js");
+    assert.strictEqual(pkg.scripts["test:coverage"], "node test/run-tests.js --coverage");
+    const gitignore = fs.readFileSync(path.join(ROOT, ".gitignore"), "utf8");
+    const referencedScripts = new Set();
+    for (const command of Object.values(pkg.scripts)) {
+      for (const match of command.matchAll(/\bnode\s+(scripts\/[^\s]+\.js)\b/g)) {
+        referencedScripts.add(match[1]);
+      }
+    }
+    for (const scriptPath of referencedScripts) {
+      assert.ok(
+        fs.existsSync(path.join(ROOT, ...scriptPath.split("/"))),
+        `configured script must exist: ${scriptPath}`
+      );
+      assert.match(
+        gitignore,
+        new RegExp(`^!${scriptPath.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`, "m"),
+        `configured script must be exempted from scripts/*: ${scriptPath}`
+      );
+    }
+    const runner = fs.readFileSync(path.join(ROOT, "test", "run-tests.js"), "utf8");
+    assert.match(runner, /--test-coverage-lines=80/);
+    assert.match(runner, /--test-coverage-branches=65/);
+    assert.match(runner, /--test-coverage-functions=75/);
+  });
+
+  it("keeps README agent count and links portable", () => {
+    const readme = fs.readFileSync(path.join(ROOT, "README.md"), "utf8");
+    assert.match(readme, /15 种 Agent/);
+    assert.match(readme, /`qwen-code`/);
+    assert.doesNotMatch(readme, /file:\/\/\//i);
+  });
+
   it("ships project window icons in packaged builds", () => {
     assert.ok(
       pkg.build.files.includes("assets/icons/**/*"),
@@ -85,6 +119,14 @@ describe("package build config", () => {
         pkg.build.nsis && pkg.build.nsis.buildUniversalInstaller,
         false,
         "Windows releases should publish explicit x64/ARM64 installers, not an extra universal NSIS installer"
+      );
+    });
+
+    it("does not disable executable signing and metadata editing", () => {
+      assert.notStrictEqual(
+        pkg.build.win && pkg.build.win.signAndEditExecutable,
+        false,
+        "Windows signing must remain available when CI signing secrets are configured"
       );
     });
   });
@@ -235,15 +277,30 @@ describe("package build config", () => {
       );
     });
 
+    it("checks out source, installs dependencies, tests, and builds on native runners", () => {
+      const workflow = fs.readFileSync(path.join(ROOT, ".github", "workflows", "build.yml"), "utf8");
+      assert.match(workflow, /actions\/checkout@v\d+/);
+      assert.match(workflow, /actions\/setup-node@v\d+/);
+      assert.match(workflow, /\bnpm ci\b/);
+      assert.match(workflow, /\bnpm run prepare:test-runtime\b/);
+      assert.match(workflow, /\bnpm run check:syntax\b/);
+      assert.match(workflow, /\bnpm run test:coverage\b/);
+      assert.match(workflow, /windows-latest/);
+      assert.match(workflow, /macos-latest/);
+      assert.match(workflow, /ubuntu-latest/);
+      assert.match(workflow, /actions\/upload-artifact@v4/);
+    });
+
     it("publishes GitHub releases only for version tags", () => {
       const workflow = fs.readFileSync(path.join(ROOT, ".github", "workflows", "build.yml"), "utf8");
       const releaseIndex = findWorkflowJobIndex(workflow, "release");
       assert.ok(releaseIndex >= 0, "workflow should define a release job");
       const releaseGateIndex = workflow.indexOf("if: startsWith(github.ref, 'refs/tags/v')", releaseIndex);
-      const bodyPathIndex = workflow.indexOf("body_path: docs/releases/release-${{ github.ref_name }}.md", releaseIndex);
       assert.ok(releaseGateIndex >= 0, "release job should be gated to v* tags");
-      assert.ok(bodyPathIndex >= 0, "release job should still use tag-specific release notes");
-      assert.ok(releaseGateIndex < bodyPathIndex, "release job gate should run before release publication");
+      assert.match(workflow, /tags:\s*\r?\n\s*-\s*["']?v\*["']?/);
+      assert.match(workflow.slice(releaseIndex), /actions\/download-artifact@v4/);
+      assert.match(workflow.slice(releaseIndex), /files:\s*\|/);
+      assert.doesNotMatch(workflow.slice(releaseIndex), /body_path:\s*docs\/releases/);
     });
 
     it("creates tag releases as drafts for final asset inspection", () => {

@@ -20,6 +20,9 @@
       activeThresholdMs: 300000,
       exhaustedThresholdMs: 2700000,
       stretchDurationMs: 120000,
+      pollIntervalMs: 2000,
+      bossKeyIgnoreDurationMs: 3000,
+      bossKeyDebounceMs: 1000,
     };
   }
 
@@ -325,6 +328,56 @@
     sedentaryRows.push(stretchDurationRow);
 
     parent.appendChild(helpers.buildSection(t("flowGuardSectionSedentary"), sedentaryRows));
+
+    // 4. Monitoring & Tuning Section
+    const tuningRows = [];
+
+    function buildTuningRow(labelKey, descKey, configKey, defaultVal, minVal) {
+      const row = document.createElement("div");
+      row.className = "row";
+      row.innerHTML =
+        `<div class="row-text">` +
+          `<span class="row-label">${helpers.escapeHtml(t(labelKey) || labelKey)}</span>` +
+          `<span class="row-desc">${helpers.escapeHtml(t(descKey) || "")}</span>` +
+        `</div>` +
+        `<div class="row-control session-cleanup-control">` +
+          `<input type="text" class="session-cleanup-input tuning-input" inputmode="numeric" style="width: 80px; text-align: right;" />` +
+          `<span class="session-cleanup-unit">${helpers.escapeHtml(t("unitMs") || t("unitMilliseconds") || "ms")}</span>` +
+        `</div>`;
+      const input = row.querySelector(".tuning-input");
+      input.value = String(flowGuardData[configKey] !== undefined ? flowGuardData[configKey] : defaultVal);
+      if (!flowGuardData.enabled) {
+        input.disabled = true;
+        input.style.opacity = "0.5";
+      }
+      input.addEventListener("change", () => {
+        const val = parseInt(input.value.trim(), 10);
+        if (Number.isInteger(val) && val >= minVal) {
+          updateFlowGuard({ [configKey]: val }).then((success) => {
+            if (!success) input.value = String(getFlowGuard()[configKey] !== undefined ? getFlowGuard()[configKey] : defaultVal);
+          });
+        } else {
+          ops.showToast(t("toastSaveFailed") + `Must be >= ${minVal}`, { error: true });
+          input.value = String(getFlowGuard()[configKey] !== undefined ? getFlowGuard()[configKey] : defaultVal);
+        }
+      });
+      return row;
+    }
+
+    tuningRows.push(buildTuningRow(
+      "rowFlowGuardPollIntervalMs", "rowFlowGuardPollIntervalMsDesc",
+      "pollIntervalMs", 2000, 200
+    ));
+    tuningRows.push(buildTuningRow(
+      "rowFlowGuardBossKeyIgnoreDurationMs", "rowFlowGuardBossKeyIgnoreDurationMsDesc",
+      "bossKeyIgnoreDurationMs", 3000, 500
+    ));
+    tuningRows.push(buildTuningRow(
+      "rowFlowGuardBossKeyDebounceMs", "rowFlowGuardBossKeyDebounceMsDesc",
+      "bossKeyDebounceMs", 1000, 100
+    ));
+
+    parent.appendChild(helpers.buildSection(t("flowGuardSectionTuning") || "监控与防抖优化", tuningRows));
   }
 
   function init(core) {

@@ -27,13 +27,22 @@ function readManifestHooks() {
 }
 
 function runPluginPython(code) {
-  const pythonCmd = process.platform === "win32" ? "python" : "python3";
-  const result = spawnSync(pythonCmd, ["-"], {
+  let pythonCmd = process.platform === "win32" ? "py" : "python3";
+  let result = spawnSync(pythonCmd, ["-"], {
     cwd: path.join(__dirname, ".."),
     input: code,
     encoding: "utf8",
     windowsHide: true,
   });
+  if (process.platform === "win32" && (result.error || result.status === 9009 || result.status === null)) {
+    pythonCmd = "python";
+    result = spawnSync(pythonCmd, ["-"], {
+      cwd: path.join(__dirname, ".."),
+      input: code,
+      encoding: "utf8",
+      windowsHide: true,
+    });
+  }
   assert.strictEqual(
     result.status,
     0,

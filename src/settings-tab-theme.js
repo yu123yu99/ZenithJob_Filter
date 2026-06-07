@@ -24,6 +24,12 @@
     parent.appendChild(subtitle);
     parent.appendChild(buildThemeActions());
 
+    if (runtime.registryThemes === null) {
+      ops.fetchRegistryThemes().then(() => {
+        if (state.activeTab === "theme") ops.requestRender({ content: true });
+      });
+    }
+
     if (runtime.themeList === null) {
       const loading = document.createElement("div");
       loading.className = "placeholder-desc";
@@ -61,6 +67,24 @@
       sectionEl.appendChild(grid);
       parent.appendChild(sectionEl);
     }
+
+    if (runtime.registryThemes && runtime.registryThemes.length > 0) {
+      const sectionEl = document.createElement("section");
+      sectionEl.className = "theme-section theme-registry-section";
+
+      const title = document.createElement("h2");
+      title.className = "theme-section-title";
+      title.textContent = t("themeGroupRegistry");
+      sectionEl.appendChild(title);
+
+      const grid = document.createElement("div");
+      grid.className = "theme-grid";
+      for (const theme of runtime.registryThemes) {
+        grid.appendChild(buildRegistryThemeCard(theme));
+      }
+      sectionEl.appendChild(grid);
+      parent.appendChild(sectionEl);
+    }
   }
 
   function getThemeSections(themes) {
@@ -79,6 +103,20 @@
       { id: "imported-codex-pets", title: t("themeGroupImportedCodexPets"), themes: groups.importedCodexPets },
       { id: "user", title: t("themeGroupUserThemes"), themes: groups.user },
     ].filter((section) => section.themes.length > 0);
+  }
+
+  function isNewerVersion(onlineVer, localVer) {
+    if (!onlineVer || !localVer) return false;
+    const clean = (v) => String(v).replace(/^v/i, "").split(".").map(Number);
+    const o = clean(onlineVer);
+    const l = clean(localVer);
+    for (let i = 0; i < Math.max(o.length, l.length); i++) {
+      const oNum = o[i] || 0;
+      const lNum = l[i] || 0;
+      if (oNum > lNum) return true;
+      if (oNum < lNum) return false;
+    }
+    return false;
   }
 
   function localizeField(value) {
@@ -544,6 +582,186 @@
       });
   }
 
+  function buildRegistryThemeCard(theme) {
+    const card = document.createElement("div");
+    card.className = "theme-card theme-registry-card";
+    card.setAttribute("role", "radio");
+    card.setAttribute("tabindex", "0");
+    card.setAttribute("aria-checked", theme.active ? "true" : "false");
+    if (theme.active) card.classList.add("active");
+
+    const thumb = document.createElement("div");
+    thumb.className = "theme-thumb";
+    if (theme.previewUrl) {
+      const img = document.createElement("img");
+      img.src = theme.previewUrl;
+      img.alt = "";
+      img.draggable = false;
+      thumb.appendChild(img);
+    } else {
+      const glyph = document.createElement("span");
+      glyph.className = "theme-thumb-empty";
+      glyph.textContent = t("themeThumbMissing");
+      thumb.appendChild(glyph);
+    }
+    card.appendChild(thumb);
+
+    const name = document.createElement("div");
+    name.className = "theme-card-name";
+    const nameText = document.createElement("span");
+    nameText.className = "theme-card-name-text";
+    nameText.textContent = localizeField(theme.name) || theme.id;
+    name.appendChild(nameText);
+
+    if (theme.author) {
+      const authorSpan = document.createElement("span");
+      authorSpan.className = "theme-card-author";
+      authorSpan.style.fontSize = "0.75em";
+      authorSpan.style.opacity = "0.6";
+      authorSpan.style.marginLeft = "6px";
+      authorSpan.textContent = `by ${theme.author}`;
+      name.appendChild(authorSpan);
+    }
+    card.appendChild(name);
+
+    const capLabels = getThemeCapabilityBadgeLabels(theme);
+    if (capLabels.length) {
+      const caps = document.createElement("div");
+      caps.className = "theme-card-capabilities";
+      for (const label of capLabels) {
+        const badge = document.createElement("span");
+        badge.className = "theme-card-badge";
+        badge.textContent = label;
+        caps.appendChild(badge);
+      }
+      card.appendChild(caps);
+    }
+
+    if (theme.description) {
+      const desc = document.createElement("div");
+      desc.className = "theme-card-desc";
+      desc.style.fontSize = "0.8em";
+      desc.style.opacity = "0.7";
+      desc.style.margin = "4px 8px";
+      desc.style.lineHeight = "1.3";
+      desc.textContent = localizeField(theme.description);
+      card.appendChild(desc);
+    }
+
+    const footer = document.createElement("div");
+    footer.className = "theme-card-footer";
+
+    const indicator = document.createElement("span");
+    indicator.className = "theme-card-check";
+    indicator.textContent = theme.active ? t("themeActiveIndicator") : "";
+    if (!theme.active) indicator.setAttribute("aria-hidden", "true");
+    footer.appendChild(indicator);
+
+    const isPending = runtime.themeDownloadPendingId === theme.id;
+    const localTheme = (runtime.themeList || []).find((t) => t.id === theme.id);
+    const needsUpdate = localTheme && isNewerVersion(theme.version, localTheme.version);
+
+    if (theme.installed && !needsUpdate) {
+      const badge = document.createElement("span");
+      badge.className = "theme-card-badge accent";
+      badge.textContent = t("themeInstalledBadge");
+      badge.style.marginRight = "auto";
+      footer.appendChild(badge);
+
+      if (!theme.active) {
+        helpers.attachActivation(card, () => window.settingsAPI.command("setThemeSelection", { themeId: theme.id }));
+      }
+    } else {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "soft-btn accent theme-download-btn";
+      if (isPending) btn.classList.add("pending");
+      btn.textContent = isPending
+        ? t("themeDownloading")
+        : (needsUpdate ? (t("themeDownloadUpdateBtn") || "Update Theme") : t("themeDownloadBtn"));
+      btn.disabled = !!runtime.themeDownloadPendingId;
+
+      btn.addEventListener("click", (ev) => {
+        ev.stopPropagation();
+        handleDownloadTheme(theme, needsUpdate);
+      });
+      btn.addEventListener("keydown", stopThemeCardButtonKeydown);
+      footer.appendChild(btn);
+
+      if (isPending) {
+        const progressContainer = document.createElement("div");
+        progressContainer.className = "theme-download-progress-container";
+        progressContainer.style.width = "100%";
+        progressContainer.style.height = "4px";
+        progressContainer.style.background = "var(--surface-alt)";
+        progressContainer.style.borderRadius = "2px";
+        progressContainer.style.marginTop = "8px";
+        progressContainer.style.overflow = "hidden";
+        progressContainer.style.position = "relative";
+
+        const progressInner = document.createElement("div");
+        progressInner.id = `theme-progress-inner-${theme.id}`;
+        progressInner.style.height = "100%";
+        progressInner.style.background = "var(--accent)";
+
+        const currentPercent = (runtime.themeDownloadProgress && runtime.themeDownloadProgress[theme.id]) || 0;
+        progressInner.style.width = `${currentPercent}%`;
+        progressInner.style.transition = "width 0.2s ease";
+
+        progressContainer.appendChild(progressInner);
+
+        const progressText = document.createElement("span");
+        progressText.id = `theme-progress-text-${theme.id}`;
+        progressText.style.fontSize = "10px";
+        progressText.style.color = "var(--muted)";
+        progressText.style.marginLeft = "8px";
+        progressText.textContent = `${currentPercent}%`;
+
+        footer.appendChild(progressContainer);
+        footer.appendChild(progressText);
+        footer.style.flexWrap = "wrap";
+        footer.style.gap = "4px";
+      }
+    }
+
+    card.appendChild(footer);
+    return card;
+  }
+
+  function handleDownloadTheme(theme, isUpdate = false) {
+    if (!window.settingsAPI || typeof window.settingsAPI.downloadRegistryTheme !== "function") return;
+    runtime.themeDownloadPendingId = theme.id;
+    if (!runtime.themeDownloadProgress) runtime.themeDownloadProgress = {};
+    runtime.themeDownloadProgress[theme.id] = 0;
+    if (state.activeTab === "theme") ops.requestRender({ content: true });
+
+    window.settingsAPI.downloadRegistryTheme({ themeId: theme.id, downloadUrl: theme.downloadUrl })
+      .then((result) => {
+        if (!result || result.status !== "ok") {
+          ops.showToast(t("toastUserThemeZipImportFailed") + ((result && result.message) || "unknown error"), { error: true });
+          return null;
+        }
+
+        const successMsg = isUpdate
+          ? (t("themeUpdateSuccess") || "Theme updated successfully!")
+          : (t("toastThemeDownloaded") || "Theme downloaded and installed!");
+        ops.showToast(successMsg);
+
+        return window.settingsAPI.command("setThemeSelection", { themeId: theme.id })
+          .then(() => Promise.all([ops.fetchThemes(), ops.fetchRegistryThemes()]))
+          .then(() => {
+            if (state.activeTab === "theme") ops.requestRender({ content: true });
+          });
+      })
+      .catch((err) => {
+        ops.showToast(t("toastUserThemeZipImportFailed") + (err && err.message), { error: true });
+      })
+      .finally(() => {
+        runtime.themeDownloadPendingId = null;
+        if (state.activeTab === "theme") ops.requestRender({ content: true });
+      });
+  }
+
   function init(core) {
     state = core.state;
     runtime = core.runtime;
@@ -553,6 +771,24 @@
     core.tabs.theme = {
       render,
     };
+
+    if (window.settingsAPI && typeof window.settingsAPI.onThemeDownloadProgress === "function") {
+      window.settingsAPI.onThemeDownloadProgress(({ themeId, percent }) => {
+        if (!runtime.themeDownloadProgress) {
+          runtime.themeDownloadProgress = {};
+        }
+        runtime.themeDownloadProgress[themeId] = percent;
+
+        const progressEl = document.getElementById(`theme-progress-inner-${themeId}`);
+        const progressText = document.getElementById(`theme-progress-text-${themeId}`);
+        if (progressEl) {
+          progressEl.style.width = `${percent}%`;
+        }
+        if (progressText) {
+          progressText.textContent = `${percent}%`;
+        }
+      });
+    }
   }
 
   root.ClawdSettingsTabTheme = { init };

@@ -15,10 +15,13 @@ const STATE_PRIORITY = Object.freeze({
   attention: 5,
   carrying: 4,
   juggling: 4,
+  annoyed: 3.6,
+  dozing: 3.5,
   working: 3,
   thinking: 2,
   watching: 1.5,
   exhausted: 1.2,
+  hungry: 1.1,
   idle: 1,
   sleeping: 0,
 });

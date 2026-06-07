@@ -676,6 +676,58 @@ describe("prefs.validate", () => {
     });
     assert.deepStrictEqual(prefs.validate({ hardwareBuddy: "bad" }).hardwareBuddy, prefs.getDefaults().hardwareBuddy);
   });
+
+  it("normalizes moodHistory with mixed string format and note object format", () => {
+    const v = prefs.validate({
+      moodHistory: {
+        "2026-06-07": "happy",
+        "2026-06-08": { mood: "neutral", note: "Just a normal day" },
+        "2026-06-09": { mood: "sad", note: "a".repeat(120) },
+        "bad-date-format": "happy",
+        "2026-06-10": { mood: "invalid-mood", note: "testing" },
+        "2026-06-11": 42,
+      },
+    });
+    assert.deepStrictEqual(v.moodHistory["2026-06-07"], { mood: "happy", note: "" });
+    assert.deepStrictEqual(v.moodHistory["2026-06-08"], { mood: "neutral", note: "Just a normal day" });
+    assert.strictEqual(v.moodHistory["2026-06-09"].mood, "sad");
+    assert.strictEqual(v.moodHistory["2026-06-09"].note.length, 100);
+    assert.strictEqual(Object.prototype.hasOwnProperty.call(v.moodHistory, "bad-date-format"), false);
+    assert.strictEqual(Object.prototype.hasOwnProperty.call(v.moodHistory, "2026-06-10"), false);
+    assert.strictEqual(Object.prototype.hasOwnProperty.call(v.moodHistory, "2026-06-11"), false);
+  });
+
+  it("normalizes pomodoroHistory and filters invalid keys or numbers", () => {
+    const v = prefs.validate({
+      pomodoroHistory: {
+        "2026-06-07": 3,
+        "2026-06-08": 0,
+        "2026-06-09": -5,
+        "2026-06-10": "2",
+        "bad-date-format": 1,
+      },
+    });
+    assert.deepStrictEqual(v.pomodoroHistory, {
+      "2026-06-07": 3,
+      "2026-06-08": 0,
+    });
+  });
+
+  it("normalizes mailbox and filters invalid items", () => {
+    const v = prefs.validate({
+      mailbox: [
+        { id: "1", date: "2026-06-07", title: "hello", content: "world", read: false, type: "test" },
+        { id: "2", date: "2026-06-08", title: "foo", content: "bar", read: true, type: "test2", extra: "ignore" },
+        "invalid-item",
+        { id: "3" },
+        { date: "2026-06-09" },
+      ],
+    });
+    assert.deepStrictEqual(v.mailbox, [
+      { id: "1", date: "2026-06-07", title: "hello", content: "world", read: false, type: "test" },
+      { id: "2", date: "2026-06-08", title: "foo", content: "bar", read: true, type: "test2" },
+    ]);
+  });
 });
 
 describe("prefs.migrate", () => {
@@ -854,7 +906,9 @@ describe("prefs.load", () => {
     const p = makeTempPath();
     const { snapshot, locked } = prefs.load(p);
     assert.strictEqual(locked, false);
-    assert.deepStrictEqual(snapshot, prefs.getDefaults());
+    const expected = prefs.getDefaults();
+    expected.virtualPetStats.lastUpdateAt = snapshot.virtualPetStats.lastUpdateAt;
+    assert.deepStrictEqual(snapshot, expected);
     // Should NOT have created a backup since file never existed
     assert.strictEqual(fs.existsSync(p + ".bak"), false);
   });
@@ -864,7 +918,9 @@ describe("prefs.load", () => {
     fs.writeFileSync(p, "{ this is not valid json", "utf8");
     const { snapshot, locked } = prefs.load(p);
     assert.strictEqual(locked, false);
-    assert.deepStrictEqual(snapshot, prefs.getDefaults());
+    const expected = prefs.getDefaults();
+    expected.virtualPetStats.lastUpdateAt = snapshot.virtualPetStats.lastUpdateAt;
+    assert.deepStrictEqual(snapshot, expected);
     assert.strictEqual(fs.existsSync(p + ".bak"), true);
     assert.strictEqual(
       fs.readFileSync(p + ".bak", "utf8"),

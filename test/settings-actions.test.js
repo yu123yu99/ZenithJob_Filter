@@ -1498,7 +1498,7 @@ describe("removeTheme command", () => {
 
 // Phase 3b-swap: atomic theme+variant switch via a single command.
 describe("setThemeSelection command", () => {
-  const baseSnapshot = { ...prefs.getDefaults(), themeVariant: {} };
+  const baseSnapshot = { ...prefs.getDefaults(), themeVariant: {}, unlockedVariants: ["default", "chill", "hyper", "party", "dead"] };
 
   function makeDeps(overrides = {}) {
     const calls = { activateTheme: [] };
@@ -1614,6 +1614,41 @@ describe("setThemeSelection command", () => {
     const r = commandRegistry.setThemeSelection({ themeId: "clawd" }, { snapshot: baseSnapshot });
     assert.strictEqual(r.status, "error");
     assert.match(r.message, /activateTheme/);
+  });
+
+  it("locks variants when virtualPetEnabled is true and variant is not in unlockedVariants", () => {
+    const snapshot = {
+      ...baseSnapshot,
+      virtualPetEnabled: true,
+      unlockedVariants: ["default", "chill"],
+    };
+    const { deps } = makeDeps({ snapshot });
+
+    // Selecting default should work
+    const rDefault = commandRegistry.setThemeSelection({ themeId: "clawd", variantId: "default" }, deps);
+    assert.strictEqual(rDefault.status, "ok");
+
+    // Selecting chill should work
+    const rChill = commandRegistry.setThemeSelection({ themeId: "clawd", variantId: "chill" }, deps);
+    assert.strictEqual(rChill.status, "ok");
+
+    // Selecting party should fail because it's not unlocked
+    const rParty = commandRegistry.setThemeSelection({ themeId: "clawd", variantId: "party" }, deps);
+    assert.strictEqual(rParty.status, "error");
+    assert.match(rParty.message, /locked/);
+  });
+
+  it("allows selecting locked variants when virtualPetEnabled is false", () => {
+    const snapshot = {
+      ...baseSnapshot,
+      virtualPetEnabled: false,
+      unlockedVariants: ["default"],
+    };
+    const { deps } = makeDeps({ snapshot });
+
+    // Selecting party should work because pet system is disabled
+    const rParty = commandRegistry.setThemeSelection({ themeId: "clawd", variantId: "party" }, deps);
+    assert.strictEqual(rParty.status, "ok");
   });
 });
 

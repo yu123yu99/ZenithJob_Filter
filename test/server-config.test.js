@@ -6,6 +6,7 @@ const os = require("os");
 const serverConfig = require("../hooks/server-config");
 
 const tempDirs = [];
+const HOOK_TOKEN = "c".repeat(64);
 
 function makeTempHome() {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "clawd-server-config-"));
@@ -20,6 +21,46 @@ afterEach(() => {
 });
 
 describe("server-config helpers", () => {
+  it("builds authenticated permission URLs and request headers", () => {
+    assert.strictEqual(
+      serverConfig.buildPermissionUrl(23335, { authToken: HOOK_TOKEN }),
+      `http://127.0.0.1:23335/permission?clawd_token=${HOOK_TOKEN}`
+    );
+    assert.deepStrictEqual(
+      serverConfig.buildHookAuthHeaders({ authToken: HOOK_TOKEN }),
+      { "x-clawd-hook-token": HOOK_TOKEN }
+    );
+  });
+
+  it("adds hook credentials to state POST requests", async () => {
+    let requestOptions = null;
+    await new Promise((resolve, reject) => {
+      serverConfig.postStateToPort(23333, "{}", 100, (ok) => {
+        try {
+          assert.strictEqual(ok, true);
+          assert.strictEqual(requestOptions.headers["x-clawd-hook-token"], HOOK_TOKEN);
+          resolve();
+        } catch (err) {
+          reject(err);
+        }
+      }, {
+        authToken: HOOK_TOKEN,
+        httpRequest(options, onResponse) {
+          requestOptions = options;
+          const req = new (require("node:events").EventEmitter)();
+          req.end = () => {};
+          req.destroy = () => {};
+          onResponse({
+            statusCode: 200,
+            headers: { "x-clawd-server": "clawd-on-desk" },
+            resume() {},
+          });
+          return req;
+        },
+      });
+    });
+  });
+
   it("clearRuntimeConfig removes runtime.json when present", () => {
     const tmpHome = makeTempHome();
     const runtimeDir = path.join(tmpHome, ".clawd");

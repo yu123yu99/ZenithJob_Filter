@@ -8,6 +8,7 @@ const assert = require("node:assert");
 const { EventEmitter } = require("node:events");
 
 const initServer = require("../src/server");
+const HOOK_TOKEN = "5".repeat(64);
 
 function makeFakeHttp() {
   let capturedHandler = null;
@@ -25,6 +26,7 @@ function makeReq(method, url, body) {
   const req = new EventEmitter();
   req.method = method;
   req.url = url;
+  req.headers = { "x-clawd-hook-token": HOOK_TOKEN };
   // Emit data/end asynchronously — mirrors real http.IncomingMessage behavior
   setImmediate(() => {
     if (body != null) req.emit("data", Buffer.from(body));
@@ -64,6 +66,7 @@ function makeCtx(overrides = {}) {
     writeRuntimeConfig: () => true,
     clearRuntimeConfig: () => true,
     readRuntimePort: () => null,
+    hookAuthToken: HOOK_TOKEN,
 
     // Hook sync impls — keep them all as no-ops
     syncClawdHooksImpl: () => {},

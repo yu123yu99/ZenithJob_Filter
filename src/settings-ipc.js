@@ -3,6 +3,7 @@
 const defaultFs = require("fs");
 const defaultPath = require("path");
 const settingsThemeImporter = require("./settings-theme-importer");
+const themeRegistry = require("./theme-registry");
 
 const SOUND_OVERRIDE_ASSET_EXTS = new Set([".mp3", ".wav", ".ogg", ".m4a", ".aac", ".flac"]);
 const SOUND_OVERRIDE_DIALOG_STRINGS = {
@@ -308,6 +309,51 @@ function registerSettingsIpc(options = {}) {
     } catch (err) {
       console.warn("Clawd: settings:list-themes failed:", err && err.message);
       return [];
+    }
+  });
+
+  handle("settings:list-registry-themes", async () => {
+    try {
+      const registryThemes = await themeRegistry.fetchRegistry();
+      const localThemes = themeLoader.listThemesWithMetadata();
+      const localIds = new Set(localThemes.map(t => t.id));
+      const activeTheme = getActiveTheme();
+      const activeId = activeTheme ? activeTheme._id : "clawd";
+
+      return registryThemes.map(theme => ({
+        ...theme,
+        installed: localIds.has(theme.id),
+        active: theme.id === activeId,
+      }));
+    } catch (err) {
+      console.warn("Clawd: settings:list-registry-themes failed:", err && err.message);
+      return [];
+    }
+  });
+
+  handle("settings:download-registry-theme", async (_event, payload) => {
+    if (!payload || typeof payload !== "object") {
+      return { status: "error", message: "Payload must be { themeId, downloadUrl }" };
+    }
+    const { themeId, downloadUrl } = payload;
+    if (!themeId || !downloadUrl) {
+      return { status: "error", message: "themeId and downloadUrl are required" };
+    }
+    try {
+      const result = await themeRegistry.downloadAndInstallTheme(themeId, downloadUrl, {
+        themeLoader,
+        onProgress: (percent) => {
+          if (_event.sender && !_event.sender.isDestroyed()) {
+            _event.sender.send("settings:theme-download-progress", { themeId, percent });
+          }
+        }
+      });
+      if (result && result.status === "ok") {
+        await settingsController.applyCommand("setThemeSelection", { themeId: result.themeId });
+      }
+      return result;
+    } catch (err) {
+      return { status: "error", message: (err && err.message) || String(err) };
     }
   });
 

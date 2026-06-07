@@ -409,6 +409,80 @@ const updateRegistry = {
   },
 
   flowGuard: requirePlainObject("flowGuard"),
+  pomodoro: requirePlainObject("pomodoro"),
+  virtualPetEnabled: requireBoolean("virtualPetEnabled"),
+  virtualPetConfig: requirePlainObject("virtualPetConfig"),
+  virtualPetStats: requirePlainObject("virtualPetStats"),
+  moodHistory(value) {
+    if (!value || typeof value !== "object" || Array.isArray(value)) {
+      return { status: "error", message: "moodHistory must be a plain object" };
+    }
+    for (const date of Object.keys(value)) {
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+        return { status: "error", message: `moodHistory key "${date}" must be YYYY-MM-DD` };
+      }
+      const item = value[date];
+      if (typeof item === "string") {
+        if (!["happy", "neutral", "sad"].includes(item)) {
+          return { status: "error", message: `moodHistory["${date}"] must be happy|neutral|sad` };
+        }
+      } else if (item && typeof item === "object") {
+        if (!["happy", "neutral", "sad"].includes(item.mood)) {
+          return { status: "error", message: `moodHistory["${date}"].mood must be happy|neutral|sad` };
+        }
+        if (item.note !== undefined && typeof item.note !== "string") {
+          return { status: "error", message: `moodHistory["${date}"].note must be a string` };
+        }
+      } else {
+        return { status: "error", message: `moodHistory["${date}"] must be a string or an object` };
+      }
+    }
+    return { status: "ok" };
+  },
+  pomodoroHistory(value) {
+    if (!value || typeof value !== "object" || Array.isArray(value)) {
+      return { status: "error", message: "pomodoroHistory must be a plain object" };
+    }
+    for (const date of Object.keys(value)) {
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+        return { status: "error", message: `pomodoroHistory key "${date}" must be YYYY-MM-DD` };
+      }
+      const val = value[date];
+      if (!Number.isInteger(val) || val < 0) {
+        return { status: "error", message: `pomodoroHistory["${date}"] must be a non-negative integer` };
+      }
+    }
+    return { status: "ok" };
+  },
+  mailbox(value) {
+    if (!Array.isArray(value)) {
+      return { status: "error", message: "mailbox must be an array" };
+    }
+    for (const item of value) {
+      if (!item || typeof item !== "object") {
+        return { status: "error", message: "mailbox item must be an object" };
+      }
+      if (typeof item.id !== "string" && typeof item.id !== "number") {
+        return { status: "error", message: "mailbox item id must be a string or number" };
+      }
+      if (typeof item.date !== "string") {
+        return { status: "error", message: "mailbox item date must be a string" };
+      }
+      if (item.title !== undefined && typeof item.title !== "string") {
+        return { status: "error", message: "mailbox item title must be a string" };
+      }
+      if (item.content !== undefined && typeof item.content !== "string") {
+        return { status: "error", message: "mailbox item content must be a string" };
+      }
+      if (item.read !== undefined && typeof item.read !== "boolean") {
+        return { status: "error", message: "mailbox item read must be a boolean" };
+      }
+      if (item.type !== undefined && typeof item.type !== "string") {
+        return { status: "error", message: "mailbox item type must be a string" };
+      }
+    }
+    return { status: "ok" };
+  },
 
   shortcuts: {
     validate(value) {
@@ -682,6 +756,13 @@ function setThemeSelection(payload, deps) {
   const currentOverrides = snapshot.themeOverrides || {};
   const targetVariant = variantIdInput || currentVariantMap[themeId] || "default";
   const targetOverrideMap = currentOverrides[themeId] || null;
+
+  // Skin Unlock Enforcement
+  const isPetEnabled = snapshot.virtualPetEnabled !== false;
+  const unlockedVariants = snapshot.unlockedVariants || ["default"];
+  if (isPetEnabled && !unlockedVariants.includes(targetVariant)) {
+    return { status: "error", message: `Variant "${targetVariant}" is locked. Complete more Pomodoros to unlock it!` };
+  }
 
   let resolved;
   try {

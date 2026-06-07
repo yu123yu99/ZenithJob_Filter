@@ -41,6 +41,18 @@ const LINUX_WINDOW_TYPE = "toolbar";
 const BUBBLE_HEIGHT_RESERVE = 24;
 const REMOTE_RICH_APPROVAL_AGENT_IDS = new Set(["claude-code", "codebuddy"]);
 
+function parseOpencodeBridgeUrl(bridgeUrl) {
+  let parsed;
+  try { parsed = new URL(String(bridgeUrl || "")); } catch { return null; }
+  if (parsed.protocol !== "http:") return null;
+  if (parsed.hostname !== "127.0.0.1") return null;
+  if (parsed.username || parsed.password || parsed.search || parsed.hash) return null;
+  if (parsed.pathname !== "/" && parsed.pathname !== "") return null;
+  const port = Number(parsed.port);
+  if (!Number.isInteger(port) || port < 1 || port > 65535) return null;
+  return { hostname: parsed.hostname, port, path: "/reply" };
+}
+
 function requiredDependency(value, name, owner) {
   if (!value) throw new Error(`${owner} requires ${name}`);
   return value;
@@ -1232,19 +1244,17 @@ function replyOpencodePermission({ bridgeUrl, bridgeToken, requestId, reply, too
     permLog(`opencode reply skipped: missing ${missing}`);
     return;
   }
-  const fullUrl = `${bridgeUrl.replace(/\/$/, "")}/reply`;
-  permLog(`opencode reply: tool=${toolName || "?"} request=${requestId} reply=${reply} url=${fullUrl}`);
-
-  let parsed;
-  try { parsed = new URL(fullUrl); } catch {
-    permLog(`opencode reply skipped: invalid bridge URL ${fullUrl}`);
+  const parsed = parseOpencodeBridgeUrl(bridgeUrl);
+  if (!parsed) {
+    permLog(`opencode reply skipped: invalid bridge URL ${bridgeUrl}`);
     return;
   }
+  permLog(`opencode reply: tool=${toolName || "?"} request=${requestId} reply=${reply} url=http://${parsed.hostname}:${parsed.port}${parsed.path}`);
   const body = JSON.stringify({ request_id: requestId, reply });
   const req = http.request({
     hostname: parsed.hostname,
-    port: parsed.port || 80,
-    path: parsed.pathname + parsed.search,
+    port: parsed.port,
+    path: parsed.path,
     method: "POST",
     headers: {
       "Content-Type": "application/json",
@@ -1806,4 +1816,5 @@ module.exports.__test = {
   sanitizeAntigravityPermissionDecision,
   buildAntigravityPermissionResponseBody,
   buildElicitationUpdatedInput,
+  parseOpencodeBridgeUrl,
 };

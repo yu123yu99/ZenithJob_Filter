@@ -5,6 +5,7 @@ const { EventEmitter } = require("node:events");
 const { describe, it } = require("node:test");
 
 const initServer = require("../src/server");
+const HOOK_TOKEN = "4".repeat(64);
 
 function makeFakeHttp() {
   let capturedHandler = null;
@@ -22,6 +23,7 @@ function makeReq(body) {
   const req = new EventEmitter();
   req.method = "POST";
   req.url = "/permission";
+  req.headers = { "x-clawd-hook-token": HOOK_TOKEN };
   setImmediate(() => {
     req.emit("data", Buffer.from(JSON.stringify(body)));
     req.emit("end");
@@ -75,6 +77,7 @@ function startServer(overrides = {}) {
     writeRuntimeConfig: () => true,
     clearRuntimeConfig: () => true,
     readRuntimePort: () => null,
+    hookAuthToken: HOOK_TOKEN,
     syncClawdHooksImpl: () => {},
     syncGeminiHooksImpl: () => {},
     syncAntigravityHooksImpl: () => {},

@@ -80,6 +80,7 @@ function createHarness(overrides = {}) {
     focusSession: (sessionId, options) => calls.push(["focusSession", sessionId, options]),
     setLowPowerIdlePaused: (value) => calls.push(["setLowPowerIdlePaused", value]),
     revealSessionHud: () => calls.push(["revealSessionHud"]),
+    handlePetAction: (action) => calls.push(["handlePetAction", action]),
   });
   return { ipcMain, runtime, calls, state };
 }
@@ -96,8 +97,10 @@ test("pet interaction IPC registers owned channels and disposes them", () => {
     "focus-terminal",
     "low-power-idle-paused",
     "pause-cursor-polling",
+    "pet-action",
     "pet-interaction:reveal-session-hud",
     "play-click-reaction",
+    "report-pet-interaction",
     "resume-from-reaction",
     "show-context-menu",
     "start-drag-reaction",
@@ -113,6 +116,14 @@ test("pet interaction IPC delegates pet-interaction:reveal-session-hud to reveal
   ipcMain.send("pet-interaction:reveal-session-hud");
   assert.deepStrictEqual(calls.filter((c) => c[0] === "revealSessionHud"), [
     ["revealSessionHud"],
+  ]);
+});
+
+test("pet interaction IPC delegates pet-action to handlePetAction", () => {
+  const { ipcMain, calls } = createHarness();
+  ipcMain.send("pet-action", "pet");
+  assert.deepStrictEqual(calls.filter((c) => c[0] === "handlePetAction"), [
+    ["handlePetAction", "pet"],
   ]);
 });
 
@@ -285,4 +296,18 @@ test("pet interaction IPC preserves pet-body focus behavior", () => {
     ["focusLog", "focus result branch=none reason=multi-session-open-dashboard count=2"],
     ["showDashboard"],
   ]);
+});
+
+test("pet interaction IPC delegates report-pet-interaction to virtualPet", () => {
+  const { ipcMain } = createHarness();
+  const virtualPet = require("../src/virtual-pet");
+  let called = false;
+  const originalPet = virtualPet.pet;
+  virtualPet.pet = () => { called = true; return {}; };
+  try {
+    ipcMain.send("report-pet-interaction", "pet");
+    assert.ok(called);
+  } finally {
+    virtualPet.pet = originalPet;
+  }
 });

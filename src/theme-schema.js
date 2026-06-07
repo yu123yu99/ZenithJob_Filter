@@ -74,6 +74,7 @@ const VISUAL_FALLBACK_STATES = new Set([
   "watching",
   "exhausted",
   "stretching",
+  "hungry",
 ]);
 
 function validateTheme(cfg) {
@@ -299,6 +300,10 @@ function normalizeStateBindings(states) {
   if (!normalized.stretching) {
     const target = normalized.working ? "working" : "idle";
     normalized.stretching = { files: [], fallbackTo: target };
+  }
+  if (!normalized.hungry) {
+    const target = normalized.exhausted ? "exhausted" : "watching";
+    normalized.hungry = { files: [], fallbackTo: target };
   }
   return normalized;
 }

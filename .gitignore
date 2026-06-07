@@ -101,6 +101,9 @@ scripts/*
 !scripts/validate-theme.js
 !scripts/create-theme.js
 !scripts/export-agent-icons.js
+!scripts/check-js-syntax.js
+!scripts/install-electron-runtime.js
+!scripts/ensure-sidecar-binaries.js
 !scripts/verify-sidecar-binaries.js
 !scripts/fetch-sidecar-binaries.js
 

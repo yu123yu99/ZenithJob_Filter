@@ -4,6 +4,7 @@ const { EventEmitter } = require("node:events");
 
 const initServer = require("../src/server");
 const { checkLocalServer } = require("../src/doctor-detectors/local-server");
+const HOOK_TOKEN = "6".repeat(64);
 
 function makeServer({ runtimePort = 23333, addressPort = 23333, listening = true } = {}) {
   function createHttpServer() {
@@ -24,6 +25,7 @@ function makeServer({ runtimePort = 23333, addressPort = 23333, listening = true
     writeRuntimeConfig: () => true,
     clearRuntimeConfig: () => true,
     readRuntimePort: () => runtimePort,
+    hookAuthToken: HOOK_TOKEN,
   });
   return api;
 }

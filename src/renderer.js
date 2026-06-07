@@ -1394,6 +1394,78 @@ window.electronAPI.onWakeFromDoze(() => {
   }
 });
 
+// --- Speech Bubble & Hearts (Phase 2 Companion Interaction) ---
+let speechBubbleTimer = null;
+if (window.electronAPI && typeof window.electronAPI.onShowSpeech === "function") {
+  window.electronAPI.onShowSpeech((payload) => {
+    const bubbleEl = document.getElementById("speech-bubble");
+    const textEl = document.getElementById("speech-text");
+    const heartsContainer = document.getElementById("bubble-hearts");
+    if (!bubbleEl || !textEl) return;
+
+    if (speechBubbleTimer) {
+      clearTimeout(speechBubbleTimer);
+      speechBubbleTimer = null;
+    }
+
+    // 更新文本并显示气泡
+    textEl.textContent = payload.text || "";
+    bubbleEl.classList.remove("show");
+    // 飘爱心或专注微光或愤怒或鼓励粒子特效
+    if (heartsContainer) {
+      const isFocus = !!payload.isFocus;
+      const isWarning = !!payload.isWarning;
+      const isEncourage = !!payload.isEncourage;
+
+      let count = 5 + Math.floor(Math.random() * 3);
+      if (isFocus) count = 4;
+      else if (isWarning || isEncourage) count = 5 + Math.floor(Math.random() * 3);
+
+      for (let i = 0; i < count; i++) {
+        const heart = document.createElement("div");
+        if (isFocus) {
+          heart.className = "focus-star";
+          heart.textContent = Math.random() > 0.5 ? "✨" : "⭐";
+        } else if (isWarning) {
+          heart.className = "warning-angry";
+          heart.textContent = Math.random() > 0.5 ? "💢" : "❌";
+        } else if (isEncourage) {
+          heart.className = "encourage-thumb";
+          heart.textContent = Math.random() > 0.5 ? "👍" : "✨";
+        } else {
+          heart.className = "heart";
+          heart.textContent = Math.random() > 0.5 ? "❤️" : "💖";
+        }
+        // 随机水平位置
+        const leftPercent = 20 + Math.random() * 60;
+        heart.style.left = `${leftPercent}%`;
+        // 随机旋转和动画延时
+        const rot = -20 + Math.random() * 40;
+        heart.style.setProperty("--rot", `${rot}deg`);
+        heart.style.animationDelay = `${Math.random() * 0.4}s`;
+
+        heartsContainer.appendChild(heart);
+
+        // 动画结束后自动移除
+        setTimeout(() => {
+          if (heart.parentNode) {
+            heart.parentNode.removeChild(heart);
+          }
+        }, 2000);
+      }
+    }
+    // 强制重绘使其平滑淡入
+    void bubbleEl.offsetWidth;
+    bubbleEl.classList.add("show");
+
+    // 4秒后自动淡出
+    speechBubbleTimer = setTimeout(() => {
+      bubbleEl.classList.remove("show");
+      speechBubbleTimer = null;
+    }, 4000);
+  });
+}
+
 // --- Initial frame: always go through swapToFile so the right channel and theme scaling apply ---
 if (!currentDisplayedSvg && _idleFollowSvg) {
   currentIdleSvg = _idleFollowSvg;

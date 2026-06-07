@@ -17,7 +17,7 @@
 //   (caller still gets a valid snapshot, but `save()` becomes a no-op via the locked flag).
 
 const fs = require("fs");
-const path = require("path");
+const { atomicWriteFileSync } = require("./atomic-write-file");
 const { isPlainObject } = require("./theme-loader");
 const { normalizeShortcuts, getDefaultShortcuts } = require("./shortcut-actions");
 const { isValidDisplaySnapshot } = require("./work-area");
@@ -38,7 +38,7 @@ const {
 } = require("./bubble-policy");
 const { normalizeSessionAliases } = require("./session-alias");
 
-const CURRENT_VERSION = 9;
+const CURRENT_VERSION = 11;
 
 // ── Schema ──
 // Each field has: type, default OR defaultFactory, optional enum/normalize/validate.
@@ -289,10 +289,98 @@ const SCHEMA = {
       activeThresholdMs: 300000,
       exhaustedThresholdMs: 2700000,
       stretchDurationMs: 120000,
+      pollIntervalMs: 2000,
+      bossKeyIgnoreDurationMs: 3000,
+      bossKeyDebounceMs: 1000,
     }),
     normalize: normalizeFlowGuard,
   },
+  pomodoro: {
+    type: "object",
+    defaultFactory: () => ({
+      enabled: false,
+      workDurationMin: 25,
+      shortBreakMin: 5,
+      longBreakMin: 15,
+      longBreakInterval: 4,
+      autoStartWork: false,
+      autoStartBreak: false,
+      soundEnabled: true,
+      activityMonitorEnabled: true,
+      activityIdleTimeoutMs: 300000,
+      activityCheckIntervalMs: 5000,
+    }),
+    normalize: normalizePomodoro,
+  },
+  moodHistory: {
+    type: "object",
+    defaultFactory: () => ({}),
+    normalize: normalizeMoodHistory,
+  },
+  pomodoroHistory: {
+    type: "object",
+    defaultFactory: () => ({}),
+    normalize: normalizePomodoroHistory,
+  },
+  mailbox: {
+    type: "array",
+    defaultFactory: () => ([]),
+    normalize: normalizeMailbox,
+  },
+  unlockedVariants: {
+    type: "array",
+    defaultFactory: () => (["default"]),
+    normalize: normalizeUnlockedVariants,
+  },
+  virtualPetEnabled: { type: "boolean", default: true },
+  virtualPetConfig: {
+    type: "object",
+    defaultFactory: () => ({
+      hungerDecayRate: 0.5,
+      fatigueIncreaseRate: 1.0,
+      fatigueDecayRate: 2.0,
+      affectionIncreaseRate: 5.0,
+      affectionDecayRate: 0.01,
+      pomodoroFocusFatigueOffset: 20.0,
+      lateNightStartHour: 23,
+      lateNightEndHour: 5,
+      lateNightState: "dozing",
+      lateNightWarningIntervalMs: 900000,
+      doubleClickReaction: "double",
+      customPetLines: "",
+      customFeedLines: "",
+      customLowAffectionLines: "",
+      customHungryLines: "",
+      customExhaustedLines: "",
+      customLateNightLines: "",
+      starveThreshold: 95,
+      starveAffectionDecayRate: 0.1,
+      eyeExerciseFatigueReduction: 3,
+      eyeExerciseAffectionMultiplier: 0.5,
+      feedHungerReduction: 30,
+      sadLetterAffectionThreshold: 10,
+      sadLetterTriggerDurationMs: 1800000,
+      lateNightActiveThresholdMs: 300000,
+      gameWinAffectionReward: 5,
+      gameWinFatigueReduction: 3,
+      gameLoseAffectionReward: 2,
+      gameLoseFatigueIncrease: 1,
+      gameTieAffectionReward: 3,
+    }),
+    normalize: normalizeVirtualPetConfig,
+  },
+  virtualPetStats: {
+    type: "object",
+    defaultFactory: () => ({
+      hunger: 20,
+      fatigue: 0,
+      affection: 50,
+      lastUpdateAt: Date.now(),
+    }),
+    normalize: normalizeVirtualPetStats,
+  },
 };
+
 
 const SCHEMA_KEYS = Object.freeze(Object.keys(SCHEMA));
 
@@ -316,6 +404,9 @@ function isValidValue(field, value) {
   if (field.type === "object") {
     return typeof value === "object" && !Array.isArray(value);
   }
+  if (field.type === "array") {
+    return Array.isArray(value);
+  }
   if (typeof value !== field.type) return false;
   if (field.enum && !field.enum.includes(value)) return false;
   if (typeof field.validate === "function" && !field.validate(value)) return false;
@@ -323,7 +414,7 @@ function isValidValue(field, value) {
 }
 
 // Coerce an arbitrary object into a valid snapshot — drop bad fields, fill
-// missing fields from defaults, run normalize() on objects.
+// missing fields from defaults, run normalize() on objects and arrays.
 function validate(raw) {
   const out = getDefaults();
   if (!raw || typeof raw !== "object") return out;
@@ -331,7 +422,7 @@ function validate(raw) {
     if (!(key in raw)) continue;
     const field = SCHEMA[key];
     let value = raw[key];
-    if (field.type === "object" && typeof field.normalize === "function") {
+    if ((field.type === "object" || field.type === "array") && typeof field.normalize === "function") {
       value = field.normalize(value, out[key]);
     }
     if (isValidValue(field, value)) {
@@ -488,6 +579,24 @@ function migrate(raw) {
     }
     out.version = 9;
   }
+  if (out.version < 10) {
+    if (out.pomodoro === undefined) {
+      out.pomodoro = SCHEMA.pomodoro.defaultFactory();
+    }
+    out.version = 10;
+  }
+  if (out.version < 11) {
+    if (out.virtualPetEnabled === undefined) {
+      out.virtualPetEnabled = true;
+    }
+    if (out.virtualPetConfig === undefined) {
+      out.virtualPetConfig = SCHEMA.virtualPetConfig.defaultFactory();
+    }
+    if (out.virtualPetStats === undefined) {
+      out.virtualPetStats = SCHEMA.virtualPetStats.defaultFactory();
+    }
+    out.version = 11;
+  }
   if ((typeof out.version === "number" ? out.version : 0) < CURRENT_VERSION) {
     out.version = CURRENT_VERSION;
   }
@@ -507,6 +616,183 @@ function normalizeDismissedUpdateVersions(value) {
   return out;
 }
 
+function normalizePomodoro(value) {
+  const d = {
+    enabled: false,
+    workDurationMin: 25,
+    shortBreakMin: 5,
+    longBreakMin: 15,
+    longBreakInterval: 4,
+    autoStartWork: false,
+    autoStartBreak: false,
+    soundEnabled: true,
+    activityMonitorEnabled: true,
+    activityIdleTimeoutMs: 300000,
+    activityCheckIntervalMs: 5000,
+  };
+  if (!value || typeof value !== "object" || Array.isArray(value)) return d;
+  const out = { ...d };
+  if (typeof value.enabled === "boolean") out.enabled = value.enabled;
+  if (Number.isInteger(value.workDurationMin) && value.workDurationMin >= 1 && value.workDurationMin <= 180) {
+    out.workDurationMin = value.workDurationMin;
+  }
+  if (Number.isInteger(value.shortBreakMin) && value.shortBreakMin >= 1 && value.shortBreakMin <= 60) {
+    out.shortBreakMin = value.shortBreakMin;
+  }
+  if (Number.isInteger(value.longBreakMin) && value.longBreakMin >= 1 && value.longBreakMin <= 120) {
+    out.longBreakMin = value.longBreakMin;
+  }
+  if (Number.isInteger(value.longBreakInterval) && value.longBreakInterval >= 1 && value.longBreakInterval <= 12) {
+    out.longBreakInterval = value.longBreakInterval;
+  }
+  if (typeof value.autoStartWork === "boolean") out.autoStartWork = value.autoStartWork;
+  if (typeof value.autoStartBreak === "boolean") out.autoStartBreak = value.autoStartBreak;
+  if (typeof value.soundEnabled === "boolean") out.soundEnabled = value.soundEnabled;
+  if (typeof value.activityMonitorEnabled === "boolean") out.activityMonitorEnabled = value.activityMonitorEnabled;
+  if (Number.isInteger(value.activityIdleTimeoutMs) && value.activityIdleTimeoutMs >= 30000) {
+    out.activityIdleTimeoutMs = value.activityIdleTimeoutMs;
+  }
+  if (Number.isInteger(value.activityCheckIntervalMs) && value.activityCheckIntervalMs >= 500 && value.activityCheckIntervalMs <= 60000) {
+    out.activityCheckIntervalMs = value.activityCheckIntervalMs;
+  }
+  return out;
+}
+
+function normalizeMoodHistory(value) {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return {};
+  const out = {};
+  for (const date of Object.keys(value)) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) continue;
+    const item = value[date];
+    if (typeof item === "string" && ["happy", "neutral", "sad"].includes(item)) {
+      out[date] = { mood: item, note: "" };
+    } else if (item && typeof item === "object" && ["happy", "neutral", "sad"].includes(item.mood)) {
+      out[date] = {
+        mood: item.mood,
+        note: typeof item.note === "string" ? item.note.slice(0, 100) : "",
+      };
+    }
+  }
+  return out;
+}
+
+function normalizePomodoroHistory(value) {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return {};
+  const out = {};
+  for (const date of Object.keys(value)) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) continue;
+    const count = value[date];
+    if (Number.isInteger(count) && count >= 0) {
+      out[date] = count;
+    }
+  }
+  return out;
+}
+
+function normalizeMailbox(value) {
+  if (!Array.isArray(value)) return [];
+  const out = [];
+  for (const item of value) {
+    if (!item || typeof item !== "object") continue;
+    const id = typeof item.id === "string" ? item.id : String(item.id || "");
+    const date = typeof item.date === "string" ? item.date : "";
+    const title = typeof item.title === "string" ? item.title.slice(0, 100) : "";
+    const content = typeof item.content === "string" ? item.content.slice(0, 2000) : "";
+    const read = !!item.read;
+    const type = typeof item.type === "string" ? item.type : "";
+
+    if (!id || !date) continue;
+    out.push({ id, date, title, content, read, type });
+  }
+  return out;
+}
+
+function normalizeUnlockedVariants(val) {
+  if (!Array.isArray(val)) return ["default"];
+  const out = val.filter(v => typeof v === "string" && v);
+  if (!out.includes("default")) out.unshift("default");
+  return out;
+}
+
+function normalizeVirtualPetConfig(val) {
+  const d = {
+    hungerDecayRate: 0.5,
+    fatigueIncreaseRate: 1.0,
+    fatigueDecayRate: 2.0,
+    affectionIncreaseRate: 5.0,
+    affectionDecayRate: 0.01,
+    pomodoroFocusFatigueOffset: 20.0,
+    lateNightStartHour: 23,
+    lateNightEndHour: 5,
+    lateNightState: "dozing",
+    lateNightWarningIntervalMs: 900000,
+    doubleClickReaction: "double",
+    customPetLines: "",
+    customFeedLines: "",
+    customLowAffectionLines: "",
+    customHungryLines: "",
+    customExhaustedLines: "",
+    customLateNightLines: "",
+    starveThreshold: 95,
+    starveAffectionDecayRate: 0.1,
+    eyeExerciseFatigueReduction: 3,
+    eyeExerciseAffectionMultiplier: 0.5,
+    feedHungerReduction: 30,
+    sadLetterAffectionThreshold: 10,
+    sadLetterTriggerDurationMs: 1800000,
+    lateNightActiveThresholdMs: 300000,
+    gameWinAffectionReward: 5,
+    gameWinFatigueReduction: 3,
+    gameLoseAffectionReward: 2,
+    gameLoseFatigueIncrease: 1,
+    gameTieAffectionReward: 3,
+  };
+  if (!val || typeof val !== "object" || Array.isArray(val)) return d;
+  return {
+    hungerDecayRate: typeof val.hungerDecayRate === "number" ? val.hungerDecayRate : 0.5,
+    fatigueIncreaseRate: typeof val.fatigueIncreaseRate === "number" ? val.fatigueIncreaseRate : 1.0,
+    fatigueDecayRate: typeof val.fatigueDecayRate === "number" ? val.fatigueDecayRate : 2.0,
+    affectionIncreaseRate: typeof val.affectionIncreaseRate === "number" ? val.affectionIncreaseRate : 5.0,
+    affectionDecayRate: typeof val.affectionDecayRate === "number" ? val.affectionDecayRate : 0.01,
+    pomodoroFocusFatigueOffset: typeof val.pomodoroFocusFatigueOffset === "number" ? val.pomodoroFocusFatigueOffset : 20.0,
+    lateNightStartHour: typeof val.lateNightStartHour === "number" ? val.lateNightStartHour : 23,
+    lateNightEndHour: typeof val.lateNightEndHour === "number" ? val.lateNightEndHour : 5,
+    lateNightState: typeof val.lateNightState === "string" ? val.lateNightState : "dozing",
+    lateNightWarningIntervalMs: typeof val.lateNightWarningIntervalMs === "number" ? val.lateNightWarningIntervalMs : 900000,
+    doubleClickReaction: typeof val.doubleClickReaction === "string" ? val.doubleClickReaction : "double",
+    customPetLines: typeof val.customPetLines === "string" ? val.customPetLines : "",
+    customFeedLines: typeof val.customFeedLines === "string" ? val.customFeedLines : "",
+    customLowAffectionLines: typeof val.customLowAffectionLines === "string" ? val.customLowAffectionLines : "",
+    customHungryLines: typeof val.customHungryLines === "string" ? val.customHungryLines : "",
+    customExhaustedLines: typeof val.customExhaustedLines === "string" ? val.customExhaustedLines : "",
+    customLateNightLines: typeof val.customLateNightLines === "string" ? val.customLateNightLines : "",
+    starveThreshold: typeof val.starveThreshold === "number" ? val.starveThreshold : 95,
+    starveAffectionDecayRate: typeof val.starveAffectionDecayRate === "number" ? val.starveAffectionDecayRate : 0.1,
+    eyeExerciseFatigueReduction: typeof val.eyeExerciseFatigueReduction === "number" ? val.eyeExerciseFatigueReduction : 3,
+    eyeExerciseAffectionMultiplier: typeof val.eyeExerciseAffectionMultiplier === "number" ? val.eyeExerciseAffectionMultiplier : 0.5,
+    feedHungerReduction: typeof val.feedHungerReduction === "number" ? val.feedHungerReduction : 30,
+    sadLetterAffectionThreshold: typeof val.sadLetterAffectionThreshold === "number" ? val.sadLetterAffectionThreshold : 10,
+    sadLetterTriggerDurationMs: typeof val.sadLetterTriggerDurationMs === "number" ? val.sadLetterTriggerDurationMs : 1800000,
+    lateNightActiveThresholdMs: typeof val.lateNightActiveThresholdMs === "number" ? val.lateNightActiveThresholdMs : 300000,
+    gameWinAffectionReward: typeof val.gameWinAffectionReward === "number" ? val.gameWinAffectionReward : 5,
+    gameWinFatigueReduction: typeof val.gameWinFatigueReduction === "number" ? val.gameWinFatigueReduction : 3,
+    gameLoseAffectionReward: typeof val.gameLoseAffectionReward === "number" ? val.gameLoseAffectionReward : 2,
+    gameLoseFatigueIncrease: typeof val.gameLoseFatigueIncrease === "number" ? val.gameLoseFatigueIncrease : 1,
+    gameTieAffectionReward: typeof val.gameTieAffectionReward === "number" ? val.gameTieAffectionReward : 3,
+  };
+}
+
+function normalizeVirtualPetStats(val) {
+  const d = { hunger: 20, fatigue: 0, affection: 50, lastUpdateAt: Date.now() };
+  if (!val || typeof val !== "object" || Array.isArray(val)) return d;
+  return {
+    hunger: typeof val.hunger === "number" ? Math.max(0, Math.min(100, val.hunger)) : 20,
+    fatigue: typeof val.fatigue === "number" ? Math.max(0, Math.min(100, val.fatigue)) : 0,
+    affection: typeof val.affection === "number" ? Math.max(0, Math.min(100, val.affection)) : 50,
+    lastUpdateAt: typeof val.lastUpdateAt === "number" ? val.lastUpdateAt : Date.now(),
+  };
+}
+
 function normalizeFlowGuard(value) {
   const d = {
     enabled: true,
@@ -516,6 +802,9 @@ function normalizeFlowGuard(value) {
     activeThresholdMs: 300000,
     exhaustedThresholdMs: 2700000,
     stretchDurationMs: 120000,
+    pollIntervalMs: 2000,
+    bossKeyIgnoreDurationMs: 3000,
+    bossKeyDebounceMs: 1000,
   };
   if (!value || typeof value !== "object" || Array.isArray(value)) return d;
   const out = { ...d };
@@ -541,6 +830,15 @@ function normalizeFlowGuard(value) {
   }
   if (Number.isInteger(value.stretchDurationMs) && value.stretchDurationMs >= 10000) {
     out.stretchDurationMs = value.stretchDurationMs;
+  }
+  if (Number.isInteger(value.pollIntervalMs) && value.pollIntervalMs >= 200 && value.pollIntervalMs <= 60000) {
+    out.pollIntervalMs = value.pollIntervalMs;
+  }
+  if (Number.isInteger(value.bossKeyIgnoreDurationMs) && value.bossKeyIgnoreDurationMs >= 500 && value.bossKeyIgnoreDurationMs <= 60000) {
+    out.bossKeyIgnoreDurationMs = value.bossKeyIgnoreDurationMs;
+  }
+  if (Number.isInteger(value.bossKeyDebounceMs) && value.bossKeyDebounceMs >= 100 && value.bossKeyDebounceMs <= 10000) {
+    out.bossKeyDebounceMs = value.bossKeyDebounceMs;
   }
   return out;
 }
@@ -834,12 +1132,10 @@ function load(prefsPath) {
 
 function save(prefsPath, snapshot) {
   const validated = validate(snapshot);
-  // Ensure parent directory exists (Electron userData is normally created by the
-  // framework, but we can't assume it for tests).
-  try {
-    fs.mkdirSync(path.dirname(prefsPath), { recursive: true });
-  } catch {}
-  fs.writeFileSync(prefsPath, JSON.stringify(validated, null, 2));
+  atomicWriteFileSync(prefsPath, JSON.stringify(validated, null, 2), {
+    encoding: "utf8",
+    mode: 0o600,
+  });
 }
 
 module.exports = {

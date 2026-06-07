@@ -14,6 +14,7 @@ const STATE_PATH = "/state";
 const DEFAULT_SERVER_PORT = 23333;
 const SERVER_PORTS = [23333, 23334, 23335, 23336, 23337];
 const RUNTIME_CONFIG_PATH = path.join(os.homedir(), ".clawd", "runtime.json");
+const HOOK_AUTH_TOKEN_PATH = path.join(os.homedir(), ".clawd", "hook-token");
 const HTTP_TIMEOUT_MS = 150;
 const PROCESS_METADATA_TTL_MS = 2000;
 
@@ -108,6 +109,15 @@ function readRuntimePort(): number | null {
   }
 }
 
+function readHookAuthToken(): string | null {
+  try {
+    const token = fs.readFileSync(HOOK_AUTH_TOKEN_PATH, "utf8").trim();
+    return /^[a-f0-9]{64}$/i.test(token) ? token.toLowerCase() : null;
+  } catch {
+    return null;
+  }
+}
+
 function getPortCandidates(): number[] {
   const ports: number[] = [];
   const seen = new Set<number>();
@@ -139,6 +149,8 @@ function isClawdResponse(res: http.IncomingMessage, body: string): boolean {
 }
 
 function postStateToPort(port: number, payload: string): Promise<boolean> {
+  const hookAuthToken = readHookAuthToken();
+  if (!hookAuthToken) return Promise.resolve(false);
   return new Promise((resolve) => {
     const req = http.request(
       {
@@ -149,6 +161,7 @@ function postStateToPort(port: number, payload: string): Promise<boolean> {
         headers: {
           "Content-Type": "application/json",
           "Content-Length": Buffer.byteLength(payload),
+          "x-clawd-hook-token": hookAuthToken,
         },
         timeout: HTTP_TIMEOUT_MS,
       },
@@ -158,7 +171,12 @@ function postStateToPort(port: number, payload: string): Promise<boolean> {
         res.on("data", (chunk) => {
           if (body.length < 256) body += chunk;
         });
-        res.on("end", () => resolve(isClawdResponse(res, body)));
+        res.on("end", () => resolve(
+          !!res.statusCode
+          && res.statusCode >= 200
+          && res.statusCode < 300
+          && isClawdResponse(res, body)
+        ));
       }
     );
     req.on("error", () => resolve(false));

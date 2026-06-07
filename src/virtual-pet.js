@@ -1,0 +1,484 @@
+"use strict";
+
+// src/virtual-pet.js
+// 核心虚拟宠物引擎
+// 管理宠物属性（饥饿、疲劳、亲密度）、交互逻辑、状态推导
+// 以及外部系统（剪贴板、硬件状态、眼部健康）的注入接口
+
+function calculateStarveMinutes(startHunger, elapsedMin, config) {
+  const threshold = config.starveThreshold !== undefined ? config.starveThreshold : 95;
+  const hungerRate = config.hungerDecayRate !== undefined ? config.hungerDecayRate : 0.5;
+  if (!Number.isFinite(elapsedMin) || elapsedMin <= 0) return 0;
+  if (startHunger >= threshold) return elapsedMin;
+  if (!Number.isFinite(hungerRate) || hungerRate <= 0) return 0;
+  const minutesUntilThreshold = (threshold - startHunger) / hungerRate;
+  return Math.max(0, elapsedMin - minutesUntilThreshold);
+}
+
+class VirtualPet {
+  constructor() {
+    this.ctx = null;
+    this.lastActiveTime = Date.now();
+    this.activityCounter = 0;
+    this._pomodoroState = "idle";
+    this._lowAffectionStartTime = null;
+    this._hasSentLowAffectionLetter = false;
+    this._lastLateNightWarningTime = 0;
+    // 功能 C: 系统状态提示注入
+    this._systemHints = {
+      cpuHigh: false,
+      networkBusy: false,
+      clipboardBurst: false,
+    };
+    this._systemHintResetTimer = null;
+  }
+
+  init(ctx) {
+    this.ctx = ctx;
+    const stats = this.getStats();
+    const config = this.getConfig();
+
+    const now = Date.now();
+    const elapsedMin = (now - stats.lastUpdateAt) / 60000;
+
+    if (elapsedMin > 0 && this.isEnabled()) {
+      const startHunger = stats.hunger;
+      const hungerIncrease = elapsedMin * config.hungerDecayRate;
+      stats.hunger = Math.min(100, stats.hunger + hungerIncrease);
+
+      const fatigueDecrease = elapsedMin * config.fatigueDecayRate;
+      stats.fatigue = Math.max(0, stats.fatigue - fatigueDecrease);
+
+      const decayRate = config.affectionDecayRate !== undefined ? config.affectionDecayRate : 0.01;
+      stats.affection = Math.max(0, stats.affection - elapsedMin * decayRate);
+
+      const starveMinutes = calculateStarveMinutes(startHunger, elapsedMin, config);
+      const starveRate = config.starveAffectionDecayRate !== undefined
+        ? config.starveAffectionDecayRate
+        : 0.1;
+      stats.affection = Math.max(0, stats.affection - starveMinutes * starveRate);
+
+      stats.lastUpdateAt = now;
+      this.saveStats(stats);
+    }
+  }
+
+  isEnabled() {
+    if (!this.ctx || typeof this.ctx.getPrefs !== "function") return false;
+    const prefs = this.ctx.getPrefs();
+    return prefs ? !!prefs.virtualPetEnabled : false;
+  }
+
+  getStats() {
+    if (!this.ctx || typeof this.ctx.getPrefs !== "function") {
+      return { hunger: 20, fatigue: 0, affection: 50, lastUpdateAt: Date.now() };
+    }
+    const prefs = this.ctx.getPrefs();
+    return prefs && prefs.virtualPetStats
+      ? { ...prefs.virtualPetStats }
+      : { hunger: 20, fatigue: 0, affection: 50, lastUpdateAt: Date.now() };
+  }
+
+  getConfig() {
+    const defaults = {
+      hungerDecayRate: 0.5,
+      fatigueIncreaseRate: 1.0,
+      fatigueDecayRate: 2.0,
+      affectionIncreaseRate: 5.0,
+      affectionDecayRate: 0.01,
+      pomodoroFocusFatigueOffset: 20.0,
+      lateNightStartHour: 23,
+      lateNightEndHour: 5,
+      lateNightState: "dozing",
+      lateNightWarningIntervalMs: 900000,
+      doubleClickReaction: "double",
+      customPetLines: "",
+      customFeedLines: "",
+      customLowAffectionLines: "",
+      customHungryLines: "",
+      customExhaustedLines: "",
+      customLateNightLines: "",
+      starveThreshold: 95,
+      starveAffectionDecayRate: 0.1,
+      eyeExerciseFatigueReduction: 3,
+      eyeExerciseAffectionMultiplier: 0.5,
+      feedHungerReduction: 30,
+      sadLetterAffectionThreshold: 10,
+      sadLetterTriggerDurationMs: 1800000,
+      lateNightActiveThresholdMs: 300000,
+      gameWinAffectionReward: 5,
+      gameWinFatigueReduction: 3,
+      gameLoseAffectionReward: 2,
+      gameLoseFatigueIncrease: 1,
+      gameTieAffectionReward: 3,
+    };
+    if (!this.ctx || typeof this.ctx.getPrefs !== "function") {
+      return defaults;
+    }
+    const prefs = this.ctx.getPrefs();
+    return prefs && prefs.virtualPetConfig
+      ? { ...defaults, ...prefs.virtualPetConfig }
+      : defaults;
+  }
+
+  saveStats(stats) {
+    if (this.ctx && this.ctx.settingsController && typeof this.ctx.settingsController.applyUpdate === "function") {
+      this.ctx.settingsController.applyUpdate("virtualPetStats", stats);
+    }
+  }
+
+  recordActivity(weight = 1) {
+    if (!this.isEnabled()) return;
+    this.lastActiveTime = Date.now();
+    this.activityCounter += (typeof weight === "number" ? weight : 1);
+  }
+
+  setPomodoroState(state) {
+    this._pomodoroState = state;
+  }
+
+  addFatigue(amount) {
+    if (!this.isEnabled()) return;
+    const stats = this.getStats();
+    stats.fatigue = Math.min(100, stats.fatigue + (typeof amount === "number" ? amount : 20));
+    stats.lastUpdateAt = Date.now();
+    this.saveStats(stats);
+  }
+
+  update() {
+    if (!this.isEnabled()) return;
+
+    const stats = this.getStats();
+    const config = this.getConfig();
+    const now = Date.now();
+
+    const elapsedMin = (now - stats.lastUpdateAt) / 60000;
+    if (elapsedMin <= 0) return;
+
+    const startHunger = stats.hunger;
+    const hungerIncrease = elapsedMin * config.hungerDecayRate;
+    stats.hunger = Math.min(100, stats.hunger + hungerIncrease);
+
+    let fatigueDecayMultiplier = 1.0;
+    if (this._pomodoroState === "shortBreak" || this._pomodoroState === "longBreak") {
+      fatigueDecayMultiplier = 2.0;
+    }
+
+    const idleTime = now - this.lastActiveTime;
+    if (this.activityCounter > 0 && idleTime < 30000) {
+      const intensity = Math.min(3, 1 + this.activityCounter * 0.1);
+      const fatigueIncrease = elapsedMin * config.fatigueIncreaseRate * intensity;
+      stats.fatigue = Math.min(100, stats.fatigue + fatigueIncrease);
+    } else {
+      const fatigueDecrease = elapsedMin * config.fatigueDecayRate * fatigueDecayMultiplier;
+      stats.fatigue = Math.max(0, stats.fatigue - fatigueDecrease);
+    }
+
+    const decayRate = config.affectionDecayRate !== undefined ? config.affectionDecayRate : 0.01;
+    const oldAffection = stats.affection;
+    stats.affection = Math.max(0, stats.affection - elapsedMin * decayRate);
+
+    const starveMinutes = calculateStarveMinutes(startHunger, elapsedMin, config);
+    const starveRate = config.starveAffectionDecayRate !== undefined ? config.starveAffectionDecayRate : 0.1;
+    stats.affection = Math.max(0, stats.affection - starveMinutes * starveRate);
+
+    this.activityCounter = 0;
+    stats.lastUpdateAt = now;
+
+    this.saveStats(stats);
+
+    if (stats.affection < 20 && oldAffection >= 20) {
+      if (this.ctx && typeof this.ctx.sendToRenderer === "function") {
+        const lines = this.getCustomLines("customLowAffectionLines", "petLowAffectionLines") || "好久没摸我了…|你不喜欢我了吗？|想要主人抱抱~|亲密度太低了，理理我嘛！";
+        const lineArr = lines.split("|").filter(Boolean);
+        const line = lineArr[Math.floor(Math.random() * lineArr.length)];
+        this.ctx.sendToRenderer("show-speech", { text: line, action: "attention", isWarning: true });
+      }
+    }
+
+    // 亲密度低于 10% 信件处理
+    const sadThres = config.sadLetterAffectionThreshold !== undefined ? config.sadLetterAffectionThreshold : 10;
+    const sadDur = config.sadLetterTriggerDurationMs !== undefined ? config.sadLetterTriggerDurationMs : 1800000;
+    if (stats.affection < sadThres) {
+      if (!this._lowAffectionStartTime) {
+        this._lowAffectionStartTime = Date.now();
+      } else if (Date.now() - this._lowAffectionStartTime >= sadDur) {
+        if (!this._hasSentLowAffectionLetter) {
+          this._hasSentLowAffectionLetter = true;
+          this._sendLowAffectionLetter();
+        }
+      }
+    } else if (stats.affection >= 20) {
+      this._hasSentLowAffectionLetter = false;
+      this._lowAffectionStartTime = null;
+    }
+
+    // 深夜工作警告逻辑
+    const startHour = config.lateNightStartHour !== undefined ? config.lateNightStartHour : 23;
+    const endHour = config.lateNightEndHour !== undefined ? config.lateNightEndHour : 5;
+    const hour = new Date().getHours();
+    const isLateNight = hour >= startHour || hour < endHour;
+
+    const activeThres = config.lateNightActiveThresholdMs !== undefined ? config.lateNightActiveThresholdMs : 300000;
+    if (isLateNight && idleTime < activeThres) {
+      const warningInterval = config.lateNightWarningIntervalMs !== undefined ? config.lateNightWarningIntervalMs : 900000;
+      if (!this._lastLateNightWarningTime || now - this._lastLateNightWarningTime >= warningInterval) {
+        this._lastLateNightWarningTime = now;
+        this._sendLateNightWarning();
+      }
+    }
+  }
+
+  _sendLateNightWarning() {
+    if (this.ctx && typeof this.ctx.sendToRenderer === "function") {
+      const lines = this.getCustomLines("customLateNightLines", "petLateNightSpeech") || "主人，夜深了，该睡觉啦，不要熬夜哦！|太晚了……好困啊，我们去睡觉好不好？|熬夜伤身体，快去休息吧喵~";
+      const lineArr = lines.split("|").filter(Boolean);
+      const line = lineArr[Math.floor(Math.random() * lineArr.length)];
+      const config = this.getConfig();
+      const targetState = config.lateNightState || "dozing";
+      this.ctx.sendToRenderer("show-speech", { text: line, action: targetState, isWarning: true });
+    }
+  }
+
+  _sendLowAffectionLetter() {
+    if (!this.ctx || typeof this.ctx.settingsController === "undefined") return;
+    const controller = this.ctx.settingsController;
+    const mailbox = [...(controller.get("mailbox") || [])];
+    const today = (() => {
+      const d = new Date();
+      const year = d.getFullYear();
+      const month = String(d.getMonth() + 1).padStart(2, "0");
+      const day = String(d.getDate()).padStart(2, "0");
+      return `${year}-${month}-${day}`;
+    })();
+    const letterId = `pet_low_affection_${Date.now()}`;
+    const translate = typeof this.ctx.translate === "function" ? this.ctx.translate : ((k) => null);
+
+    mailbox.push({
+      id: letterId,
+      date: today,
+      title: translate("letterPetSadTitle") || "来自宠物的伤心信",
+      content: translate("letterPetSadContent") || "主人…最近为什么不理我了？我的亲密度快归零了。你是不喜欢我了吗？想要你多摸摸我，或者给我喂点好吃的，不然我就要伤心地离开你了…",
+      read: false,
+      type: "pet_sad"
+    });
+    controller.applyUpdate("mailbox", mailbox);
+  }
+
+  pet() {
+    if (!this.isEnabled()) return { reaction: "attention" };
+    const stats = this.getStats();
+    const config = this.getConfig();
+
+    let reaction = "attention";
+    if (stats.fatigue > 80) {
+      reaction = "annoyed";
+      stats.affection = Math.max(0, stats.affection - 1);
+    } else {
+      stats.affection = Math.min(100, stats.affection + config.affectionIncreaseRate);
+      if (stats.affection > 75 && Math.random() < 0.4) {
+        reaction = "double";
+      }
+    }
+
+    stats.lastUpdateAt = Date.now();
+    this.saveStats(stats);
+    return { reaction, stats };
+  }
+
+  feed() {
+    if (!this.isEnabled()) return { reaction: "attention" };
+    const stats = this.getStats();
+    const config = this.getConfig();
+
+    const feedHungerRed = config.feedHungerReduction !== undefined ? config.feedHungerReduction : 30;
+    stats.hunger = Math.max(0, stats.hunger - feedHungerRed);
+    stats.affection = Math.min(100, stats.affection + config.affectionIncreaseRate);
+
+    stats.lastUpdateAt = Date.now();
+    this.saveStats(stats);
+    return { reaction: "attention", stats };
+  }
+
+  // 功能 C: 系统状态提示注入
+  injectSystemHint(hintType, active = true, autoResetMs = 30000) {
+    if (!Object.prototype.hasOwnProperty.call(this._systemHints, hintType)) return;
+    this._systemHints[hintType] = active;
+
+    if (active && autoResetMs > 0) {
+      if (this._systemHintResetTimer) {
+        clearTimeout(this._systemHintResetTimer);
+      }
+      this._systemHintResetTimer = setTimeout(() => {
+        this._systemHints[hintType] = false;
+        this._systemHintResetTimer = null;
+      }, autoResetMs);
+    }
+  }
+
+  getSystemHints() {
+    return { ...this._systemHints };
+  }
+
+  // 功能 D: 眼部健康守卫增强
+  onEyeExercise(exerciseType) {
+    if (!this.isEnabled()) return { reaction: "attention" };
+    const stats = this.getStats();
+    const config = this.getConfig();
+
+    const eyeFatigueRed = config.eyeExerciseFatigueReduction !== undefined ? config.eyeExerciseFatigueReduction : 3;
+    const eyeAffectionMult = config.eyeExerciseAffectionMultiplier !== undefined ? config.eyeExerciseAffectionMultiplier : 0.5;
+    stats.fatigue = Math.max(0, stats.fatigue - eyeFatigueRed);
+    stats.affection = Math.min(100, stats.affection + config.affectionIncreaseRate * eyeAffectionMult);
+    stats.lastUpdateAt = Date.now();
+    this.saveStats(stats);
+
+    return {
+      reaction: "attention",
+      exerciseType,
+      stats,
+    };
+  }
+
+  getLogicalState(currentSessionsState) {
+    if (!this.isEnabled()) return null;
+
+    const config = this.getConfig();
+    const startHour = config.lateNightStartHour !== undefined ? config.lateNightStartHour : 23;
+    const endHour = config.lateNightEndHour !== undefined ? config.lateNightEndHour : 5;
+    const targetState = config.lateNightState || "dozing";
+
+    const hour = new Date().getHours();
+    const isLateNight = hour >= startHour || hour < endHour;
+
+    if (isLateNight && currentSessionsState !== "sleeping" && currentSessionsState !== "idle") {
+      return targetState;
+    }
+
+    if (currentSessionsState !== "idle" && currentSessionsState !== "sleeping" && currentSessionsState !== "dozing") {
+      return null;
+    }
+
+    const stats = this.getStats();
+
+    if (stats.hunger > 80) {
+      return "hungry";
+    }
+
+    if (stats.fatigue > 85) {
+      return "exhausted";
+    }
+
+    return null;
+  }
+
+  getCustomLines(configKey, defaultI18nKey) {
+    const config = this.getConfig();
+    if (config && config[configKey] && typeof config[configKey] === "string" && config[configKey].trim()) {
+      return config[configKey].trim();
+    }
+    const translate = this.ctx && typeof this.ctx.translate === "function" ? this.ctx.translate : ((k) => k);
+    return translate(defaultI18nKey);
+  }
+
+  getInteractionLines(action) {
+    if (action === "pet") {
+      return this.getCustomLines("customPetLines", "petLines");
+    }
+    if (action === "feed") {
+      return this.getCustomLines("customFeedLines", "feedLines");
+    }
+    return "";
+  }
+
+  getLogicalStateLines(state) {
+    if (state === "hungry") {
+      return this.getCustomLines("customHungryLines", "petHungryLines");
+    }
+    if (state === "exhausted") {
+      return this.getCustomLines("customExhaustedLines", "petExhaustedLines");
+    }
+    return "";
+  }
+
+  playGame(gameType) {
+    if (!this.isEnabled()) return null;
+    const stats = this.getStats();
+    const config = this.getConfig();
+    const translate = this.ctx && typeof this.ctx.translate === "function" ? this.ctx.translate : ((k) => k);
+
+    let text = "";
+    let reaction = "attention";
+
+    const winAff = config.gameWinAffectionReward !== undefined ? config.gameWinAffectionReward : 5;
+    const winFat = config.gameWinFatigueReduction !== undefined ? config.gameWinFatigueReduction : 3;
+    const loseAff = config.gameLoseAffectionReward !== undefined ? config.gameLoseAffectionReward : 2;
+    const loseFat = config.gameLoseFatigueIncrease !== undefined ? config.gameLoseFatigueIncrease : 1;
+    const tieAff = config.gameTieAffectionReward !== undefined ? config.gameTieAffectionReward : 3;
+
+    if (gameType === "dice") {
+      const p1 = Math.floor(Math.random() * 6) + 1; // user
+      const p2 = Math.floor(Math.random() * 6) + 1; // pet
+      const tDice = translate("gameDiceRoll") || "我们来投骰子！我投了 {p2} 点，主人投了 {p1} 点！";
+      let baseText = tDice.replace("{p1}", p1).replace("{p2}", p2);
+
+      if (p1 > p2) {
+        stats.affection = Math.min(100, stats.affection + winAff);
+        stats.fatigue = Math.max(0, stats.fatigue - winFat);
+        const tWin = translate("gameWin") || "主人赢啦！亲密度 +5，疲劳值 -3！";
+        text = `${baseText}\n${tWin}`;
+        reaction = "double";
+      } else if (p1 < p2) {
+        stats.affection = Math.min(100, stats.affection + loseAff);
+        stats.fatigue = Math.min(100, stats.fatigue + loseFat);
+        const tLose = translate("gameLose") || "嘿嘿，我赢啦，主人要继续加油哦~ 亲密度 +2，疲劳值 +1！";
+        text = `${baseText}\n${tLose}`;
+        reaction = "annoyed";
+      } else {
+        stats.affection = Math.min(100, stats.affection + tieAff);
+        const tTie = translate("gameTie") || "平局！我们真有默契~ 亲密度 +3！";
+        text = `${baseText}\n${tTie}`;
+        reaction = "attention";
+      }
+    } else if (gameType === "rps") {
+      const choices = ["rock", "scissors", "paper"];
+      const symbols = { rock: "👊", scissors: "✌", paper: "✋" };
+      const uChoice = choices[Math.floor(Math.random() * choices.length)]; // user
+      const pChoice = choices[Math.floor(Math.random() * choices.length)]; // pet
+
+      const tRps = translate("gameRpsRoll") || "剪刀石头布！我出【{p}】，主人出【{u}】！";
+      const uSym = translate(`gameSym_${uChoice}`) || symbols[uChoice];
+      const pSym = translate(`gameSym_${pChoice}`) || symbols[pChoice];
+      let baseText = tRps.replace("{u}", uSym).replace("{p}", pSym);
+
+      if (uChoice === pChoice) {
+        stats.affection = Math.min(100, stats.affection + tieAff);
+        const tTie = translate("gameTie") || "平局！我们真有默契~ 亲密度 +3！";
+        text = `${baseText}\n${tTie}`;
+        reaction = "attention";
+      } else if (
+        (uChoice === "rock" && pChoice === "scissors") ||
+        (uChoice === "scissors" && pChoice === "paper") ||
+        (uChoice === "paper" && pChoice === "rock")
+      ) {
+        stats.affection = Math.min(100, stats.affection + winAff);
+        stats.fatigue = Math.max(0, stats.fatigue - winFat);
+        const tWin = translate("gameWin") || "主人赢啦！亲密度 +5，疲劳值 -3！";
+        text = `${baseText}\n${tWin}`;
+        reaction = "double";
+      } else {
+        stats.affection = Math.min(100, stats.affection + loseAff);
+        stats.fatigue = Math.min(100, stats.fatigue + loseFat);
+        const tLose = translate("gameLose") || "嘿嘿，我赢啦，主人要继续加油哦~ 亲密度 +2，疲劳值 +1！";
+        text = `${baseText}\n${tLose}`;
+        reaction = "annoyed";
+      }
+    }
+
+    stats.lastUpdateAt = Date.now();
+    this.saveStats(stats);
+    return { text, reaction, stats };
+  }
+}
+
+module.exports = new VirtualPet();

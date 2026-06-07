@@ -10,6 +10,11 @@ const {
   resolveCodexOfficialHookState,
 } = require("../src/server-codex-official-turns");
 
+const HOOK_TOKEN = "1".repeat(64);
+const managedPermissionUrl = (port = 23333) => (
+  `http://127.0.0.1:${port}/permission?clawd_token=${HOOK_TOKEN}`
+);
+
 class FakeWatcher extends EventEmitter {
   constructor(callback) {
     super();
@@ -85,7 +90,7 @@ function makeServer(overrides = {}) {
       PermissionRequest: [
         {
           matcher: "",
-          hooks: [{ type: "http", url: "http://127.0.0.1:23333/permission", timeout: 600 }],
+          hooks: [{ type: "http", url: managedPermissionUrl(), timeout: 600 }],
         },
       ],
     },
@@ -102,6 +107,8 @@ function makeServer(overrides = {}) {
     readRuntimePort: () => null,
     writeRuntimeConfig: () => true,
     clearRuntimeConfig: () => true,
+    hookAuthToken: HOOK_TOKEN,
+    buildPermissionUrl: managedPermissionUrl,
     fs: {
       watch(_dir, callback) {
         lastWatcher = new FakeWatcher(callback);
@@ -157,7 +164,7 @@ function healthyClaudeSettingsWithThirdPartyHook() {
       }],
       PermissionRequest: [{
         matcher: "",
-        hooks: [{ type: "http", url: "http://127.0.0.1:23333/permission", timeout: 600 }],
+        hooks: [{ type: "http", url: managedPermissionUrl(), timeout: 600 }],
       }],
     },
   };
@@ -292,7 +299,7 @@ describe("server Claude hook management", () => {
         PermissionRequest: [
           {
             matcher: "",
-            hooks: [{ type: "http", url: "http://127.0.0.1:23335/permission", timeout: 600 }],
+            hooks: [{ type: "http", url: managedPermissionUrl(23335), timeout: 600 }],
           },
         ],
       },

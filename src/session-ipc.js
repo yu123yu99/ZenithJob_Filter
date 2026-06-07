@@ -29,11 +29,38 @@ function registerSessionIpc(options = {}) {
 
   handle("dashboard:get-snapshot", () => getSessionSnapshot());
   handle("dashboard:get-i18n", () => getI18n());
+  handle("dashboard:get-mailbox", () => {
+    if (typeof options.getMailbox === "function") return options.getMailbox();
+    return [];
+  });
+  handle("dashboard:mark-mailbox-read", (_event, id) => {
+    if (typeof options.markMailboxRead === "function") return options.markMailboxRead(id);
+    return [];
+  });
   on("dashboard:focus-session", (_event, sessionId) =>
     focusSession(sessionId, { requestSource: "dashboard" })
   );
   handle("dashboard:hide-session", (_event, sessionId) => hideSession(sessionId));
   handle("dashboard:set-session-alias", (_event, payload) => setSessionAlias(payload));
+
+  on("dashboard:pet", () => {
+    if (typeof options.handlePetAction === "function") options.handlePetAction("pet");
+  });
+  on("dashboard:feed", () => {
+    if (typeof options.handlePetAction === "function") options.handlePetAction("feed");
+  });
+  handle("dashboard:get-mood-history", () => {
+    if (typeof options.getMoodHistory === "function") return options.getMoodHistory();
+    return {};
+  });
+  handle("dashboard:get-pomo-history", () => {
+    if (typeof options.getPomodoroHistory === "function") return options.getPomodoroHistory();
+    return {};
+  });
+  handle("dashboard:submit-mood", (_event, mood) => {
+    if (typeof options.submitMood === "function") return options.submitMood(mood);
+    return { status: "error", message: "submitMood not provided" };
+  });
 
   handle("session-hud:get-i18n", () => getI18n());
   on("session-hud:focus-session", (_event, sessionId) =>

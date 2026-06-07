@@ -10,18 +10,20 @@ const path = require("path");
 const crypto = require("crypto");
 const os = require("os");
 const WebSocket = require("ws");
+const runtimeConfig = require("../runtime-config");
 
 const PROTOCOL_VERSION = "v1";
-const DEFAULT_PORT = 23334;
-const PORT_RANGE = 5;
-const HEARTBEAT_MS = 30000;
-const CLIENT_TIMEOUT_MS = 90000;
-const RATE_WINDOW_MS = 60000;
-const RATE_MAX = 60;
-const MAX_CLIENTS = 10;
+const DEFAULT_PORT = runtimeConfig.mobilePreview.defaultPort;
+const PORT_RANGE = runtimeConfig.mobilePreview.portRange;
+const HEARTBEAT_MS = runtimeConfig.mobilePreview.heartbeatMs;
+const CLIENT_TIMEOUT_MS = runtimeConfig.mobilePreview.clientTimeoutMs;
+const RATE_WINDOW_MS = runtimeConfig.mobilePreview.rateWindowMs;
+const RATE_MAX = runtimeConfig.mobilePreview.rateMax;
+const MAX_CLIENTS = runtimeConfig.mobilePreview.maxClients;
 
 const PWA_DIR = path.resolve(__dirname, "../../pwa");
 const TOKEN_PATH = path.join(os.homedir(), ".clawd", "mobile-token.json");
+const PWA_CSP = "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src ws: wss:; manifest-src 'self'; worker-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'";
 
 const MIME = {
   ".html": "text/html; charset=utf-8",
@@ -34,19 +36,31 @@ const MIME = {
   ".webmanifest": "application/manifest+json",
 };
 
-function loadOrCreateToken() {
+function loadOrCreateToken(options = {}) {
+  const tokenPath = options.tokenPath || TOKEN_PATH;
+  const fsApi = options.fsApi || fs;
+  const cryptoApi = options.cryptoApi || crypto;
+  const platform = options.platform || process.platform;
   try {
-    const raw = JSON.parse(fs.readFileSync(TOKEN_PATH, "utf8"));
+    const raw = JSON.parse(fsApi.readFileSync(tokenPath, "utf8"));
     if (raw && typeof raw.token === "string" && /^[a-f0-9]{32,64}$/.test(raw.token)) return raw.token;
   } catch {}
-  const token = crypto.randomBytes(16).toString("hex");
+  const token = cryptoApi.randomBytes(16).toString("hex");
+  const tmpPath = tokenPath + ".tmp";
   try {
-    const dir = path.dirname(TOKEN_PATH);
-    fs.mkdirSync(dir, { recursive: true });
-    const tmpPath = TOKEN_PATH + ".tmp";
-    fs.writeFileSync(tmpPath, JSON.stringify({ token }, null, 2), "utf8");
-    fs.renameSync(tmpPath, TOKEN_PATH);
-  } catch {}
+    const dir = path.dirname(tokenPath);
+    fsApi.mkdirSync(dir, { recursive: true });
+    fsApi.writeFileSync(tmpPath, JSON.stringify({ token }, null, 2), {
+      encoding: "utf8",
+      mode: 0o600,
+    });
+    fsApi.renameSync(tmpPath, tokenPath);
+    if (platform !== "win32" && typeof fsApi.chmodSync === "function") {
+      fsApi.chmodSync(tokenPath, 0o600);
+    }
+  } catch {
+    try { fsApi.unlinkSync(tmpPath); } catch {}
+  }
   return token;
 }
 
@@ -116,6 +130,9 @@ function initMobilePreviewServer(ctx) {
       res.writeHead(200, {
         "Content-Type": MIME[ext] || "application/octet-stream",
         "Cache-Control": ext === ".html" ? "no-cache" : "public, max-age=3600",
+        "Content-Security-Policy": PWA_CSP,
+        "X-Content-Type-Options": "nosniff",
+        "Referrer-Policy": "no-referrer",
       });
       res.end(data);
     });
@@ -331,4 +348,8 @@ function initMobilePreviewServer(ctx) {
   };
 }
 
-module.exports = { initMobilePreviewServer, PROTOCOL_VERSION };
+module.exports = {
+  initMobilePreviewServer,
+  PROTOCOL_VERSION,
+  __test: { loadOrCreateToken },
+};

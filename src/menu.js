@@ -2,6 +2,7 @@
 
 const { app, BrowserWindow, screen, Menu, Tray, nativeImage } = require("electron");
 const path = require("path");
+const virtualPet = require("./virtual-pet");
 const { keepOutOfTaskbar } = require("./taskbar");
 
 const isMac = process.platform === "darwin";
@@ -138,10 +139,69 @@ module.exports = function initMenu(ctx) {
 
   function buildTrayMenu() {
     if (!ctx.tray) return;
+    const stats = virtualPet.getStats();
+    const enabled = virtualPet.isEnabled();
+    const statusLabel = enabled
+      ? `🐾 ${t("petStatusLabel") || "宠物状态"}: ❤️ ${Math.round(stats.affection)}% | 🍗 ${Math.round(100 - stats.hunger)}% | ⚡ ${Math.round(100 - stats.fatigue)}%`
+      : `🐾 ${t("petStatusLabel") || "宠物状态"}: ${t("petDisabled") || "未启用"}`;
+
     const items = [
+      {
+        label: statusLabel,
+        enabled: false,
+      },
+      { type: "separator" },
       {
         label: ctx.doNotDisturb ? t("wake") : t("sleep"),
         click: () => ctx.doNotDisturb ? ctx.disableDoNotDisturb() : ctx.enableDoNotDisturb(),
+      },
+      (() => {
+        const stats = virtualPet.getStats();
+        const enabled = virtualPet.isEnabled();
+        return {
+          label: enabled ? `${t("petPet")} (❤️ ${Math.round(stats.affection)}% | ⚡ ${Math.round(100 - stats.fatigue)}%)` : t("petPet"),
+          enabled: !ctx.doNotDisturb,
+          click: () => {
+            if (typeof ctx.handlePetAction === "function") {
+              ctx.handlePetAction("pet");
+            }
+          },
+        };
+      })(),
+      (() => {
+        const stats = virtualPet.getStats();
+        const enabled = virtualPet.isEnabled();
+        return {
+          label: enabled ? `${t("feedPet")} (🍗 ${Math.round(100 - stats.hunger)}%)` : t("feedPet"),
+          enabled: !ctx.doNotDisturb,
+          click: () => {
+            if (typeof ctx.handlePetAction === "function") {
+              ctx.handlePetAction("feed");
+            }
+          },
+        };
+      })(),
+      {
+        label: t("playGames") || "🎮 Play Games",
+        enabled: enabled && !ctx.doNotDisturb,
+        submenu: [
+          {
+            label: t("gameDice") || "🎲 Dice Roll",
+            click: () => {
+              if (typeof ctx.handlePetGame === "function") {
+                ctx.handlePetGame("dice");
+              }
+            },
+          },
+          {
+            label: t("gameRps") || "✌ Rock-Paper-Scissors",
+            click: () => {
+              if (typeof ctx.handlePetGame === "function") {
+                ctx.handlePetGame("rps");
+              }
+            },
+          },
+        ],
       },
       buildMiniModeMenuItem(),
       { type: "separator" },
@@ -196,6 +256,24 @@ module.exports = function initMenu(ctx) {
       );
     }
     items.push(
+      { type: "separator" },
+      {
+        label: t("switchCharacter") || "🔄 Switch Character",
+        submenu: (() => {
+          const themes = typeof ctx.discoverThemes === "function" ? ctx.discoverThemes() : [];
+          const currentThemeId = ctx.settings ? ctx.settings.get("theme") : "clawd";
+          return themes.map(theme => ({
+            label: theme.name || theme.id,
+            type: "radio",
+            checked: theme.id === currentThemeId,
+            click: async () => {
+              if (ctx.settings && typeof ctx.settings.applyCommand === "function") {
+                await ctx.settings.applyCommand("setThemeSelection", { themeId: theme.id });
+              }
+            },
+          }));
+        })(),
+      },
       { type: "separator" },
       {
         label: t("settings"),
@@ -352,7 +430,18 @@ module.exports = function initMenu(ctx) {
   }
 
   function buildContextMenu() {
+    const stats = virtualPet.getStats();
+    const enabled = virtualPet.isEnabled();
+    const statusLabel = enabled
+      ? `🐾 ${t("petStatusLabel") || "宠物状态"}: ❤️ ${Math.round(stats.affection)}% | 🍗 ${Math.round(100 - stats.hunger)}% | ⚡ ${Math.round(100 - stats.fatigue)}%`
+      : `🐾 ${t("petStatusLabel") || "宠物状态"}: ${t("petDisabled") || "未启用"}`;
+
     const template = [
+      {
+        label: statusLabel,
+        enabled: false,
+      },
+      { type: "separator" },
       {
         ...buildMiniModeMenuItem(),
       },
@@ -360,6 +449,54 @@ module.exports = function initMenu(ctx) {
       {
         label: ctx.doNotDisturb ? t("wake") : t("sleep"),
         click: () => ctx.doNotDisturb ? ctx.disableDoNotDisturb() : ctx.enableDoNotDisturb(),
+      },
+      (() => {
+        const stats = virtualPet.getStats();
+        const enabled = virtualPet.isEnabled();
+        return {
+          label: enabled ? `${t("petPet")} (❤️ ${Math.round(stats.affection)}% | ⚡ ${Math.round(100 - stats.fatigue)}%)` : t("petPet"),
+          enabled: !ctx.doNotDisturb,
+          click: () => {
+            if (typeof ctx.handlePetAction === "function") {
+              ctx.handlePetAction("pet");
+            }
+          },
+        };
+      })(),
+      (() => {
+        const stats = virtualPet.getStats();
+        const enabled = virtualPet.isEnabled();
+        return {
+          label: enabled ? `${t("feedPet")} (🍗 ${Math.round(100 - stats.hunger)}%)` : t("feedPet"),
+          enabled: !ctx.doNotDisturb,
+          click: () => {
+            if (typeof ctx.handlePetAction === "function") {
+              ctx.handlePetAction("feed");
+            }
+          },
+        };
+      })(),
+      {
+        label: t("playGames") || "🎮 Play Games",
+        enabled: enabled && !ctx.doNotDisturb,
+        submenu: [
+          {
+            label: t("gameDice") || "🎲 Dice Roll",
+            click: () => {
+              if (typeof ctx.handlePetGame === "function") {
+                ctx.handlePetGame("dice");
+              }
+            },
+          },
+          {
+            label: t("gameRps") || "✌ Rock-Paper-Scissors",
+            click: () => {
+              if (typeof ctx.handlePetGame === "function") {
+                ctx.handlePetGame("rps");
+              }
+            },
+          },
+        ],
       },
       { type: "separator" },
       {
@@ -424,6 +561,24 @@ module.exports = function initMenu(ctx) {
       );
     }
     template.push(
+      { type: "separator" },
+      {
+        label: t("switchCharacter") || "🔄 Switch Character",
+        submenu: (() => {
+          const themes = typeof ctx.discoverThemes === "function" ? ctx.discoverThemes() : [];
+          const currentThemeId = ctx.settings ? ctx.settings.get("theme") : "clawd";
+          return themes.map(theme => ({
+            label: theme.name || theme.id,
+            type: "radio",
+            checked: theme.id === currentThemeId,
+            click: async () => {
+              if (ctx.settings && typeof ctx.settings.applyCommand === "function") {
+                await ctx.settings.applyCommand("setThemeSelection", { themeId: theme.id });
+              }
+            },
+          }));
+        })(),
+      },
       { type: "separator" },
       {
         label: t("settings"),

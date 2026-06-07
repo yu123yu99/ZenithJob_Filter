@@ -50,3 +50,109 @@ html, body {
 #pet-container.mini-left {
   transform: scaleX(-1);
 }
+
+/* Speech Bubble */
+.speech-bubble {
+  position: absolute;
+  top: 15px;
+  left: 50%;
+  transform: translate(-50%, 10px);
+  background: rgba(255, 255, 255, 0.85);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border: 1px solid rgba(255, 255, 255, 0.4);
+  padding: 8px 12px;
+  border-radius: 12px;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  font-size: 11px;
+  font-weight: 600;
+  color: #1f2937;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.08), 0 2px 4px rgba(0, 0, 0, 0.04);
+  pointer-events: none;
+  z-index: 1000;
+  opacity: 0;
+  transition: opacity 0.3s cubic-bezier(0.16, 1, 0.3, 1), transform 0.3s cubic-bezier(0.16, 1, 0.3, 1);
+  white-space: nowrap;
+  max-width: 90%;
+  text-align: center;
+}
+
+.speech-bubble::after {
+  content: "";
+  position: absolute;
+  bottom: -6px;
+  left: 50%;
+  transform: translateX(-50%) rotate(45deg);
+  width: 10px;
+  height: 10px;
+  background: rgba(255, 255, 255, 0.85);
+  border-right: 1px solid rgba(255, 255, 255, 0.4);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.4);
+}
+
+.speech-bubble.show {
+  opacity: 1;
+  transform: translate(-50%, 0);
+}
+
+/* Hearts Emitter */
+.bubble-hearts {
+  position: absolute;
+  width: 100%;
+  height: 100%;
+  top: 0;
+  left: 0;
+  pointer-events: none;
+  z-index: 999;
+  overflow: hidden;
+}
+
+.heart {
+  position: absolute;
+  font-size: 14px;
+  line-height: 1;
+  color: #ef4444;
+  opacity: 0;
+  animation: floatUp 1.5s cubic-bezier(0.25, 1, 0.5, 1) forwards;
+}
+
+.focus-star {
+  position: absolute;
+  font-size: 14px;
+  line-height: 1;
+  color: #eab308;
+  opacity: 0;
+  animation: floatUp 1.5s cubic-bezier(0.25, 1, 0.5, 1) forwards;
+}
+
+.warning-angry {
+  position: absolute;
+  font-size: 14px;
+  line-height: 1;
+  color: #ef4444;
+  opacity: 0;
+  animation: floatUp 1.5s cubic-bezier(0.25, 1, 0.5, 1) forwards;
+}
+
+.encourage-thumb {
+  position: absolute;
+  font-size: 14px;
+  line-height: 1;
+  color: #10b981;
+  opacity: 0;
+  animation: floatUp 1.5s cubic-bezier(0.25, 1, 0.5, 1) forwards;
+}
+
+@keyframes floatUp {
+  0% {
+    transform: translateY(120px) scale(0.5) rotate(0deg);
+    opacity: 0;
+  }
+  15% {
+    opacity: 0.9;
+  }
+  100% {
+    transform: translateY(10px) scale(1.2) rotate(var(--rot, 15deg));
+    opacity: 0;
+  }
+}

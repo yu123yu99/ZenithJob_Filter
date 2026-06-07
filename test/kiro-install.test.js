@@ -389,7 +389,7 @@ fi
     // posix candidates unchanged (path.join uses native sep, so reconstruct
     // the expected ~/.local/bin entry with path.join too)
     const linuxCandidates = getKiroCliCandidates("/home/test", "linux");
-    assert.ok(linuxCandidates.includes(path.join("/home/test", ".local", "bin", "kiro-cli")));
+    assert.ok(linuxCandidates.includes(path.posix.join("/home/test", ".local", "bin", "kiro-cli")));
     assert.ok(linuxCandidates.includes("/opt/homebrew/bin/kiro-cli"));
   });
 
