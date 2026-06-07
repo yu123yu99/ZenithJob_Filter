@@ -6,47 +6,103 @@ const test = require("node:test");
 
 const installer = require("../scripts/install-electron-runtime");
 
-test("installElectronRuntime removes the skip flag before invoking Electron's installer", () => {
-  const calls = [];
-  const result = installer.installElectronRuntime({
+test("installElectronRuntime downloads and registers Electron even when npm skipped it", async () => {
+  const calls = {
+    download: [],
+    extract: [],
+    mkdir: [],
+    write: [],
+  };
+  let executableExists = false;
+  const packageRoot = path.join("repo", "node_modules", "electron");
+  const executablePath = path.join(packageRoot, "dist", "electron");
+
+  const result = await installer.installElectronRuntime({
     env: {
       ELECTRON_SKIP_BINARY_DOWNLOAD: "1",
       ELECTRON_MIRROR: "https://example.invalid/",
     },
-    execPath: "node",
-    installScriptPath: path.join("node_modules", "electron", "install.js"),
-    spawnSync(command, args, options) {
-      calls.push({ command, args, options });
-      return { status: 0 };
+    platform: "linux",
+    arch: "x64",
+    packageRoot,
+    packageInfo: { version: "41.0.2" },
+    checksums: { "electron-v41.0.2-linux-x64.zip": "sha256" },
+    downloadArtifact: async (options) => {
+      calls.download.push(options);
+      return path.join("cache", "electron.zip");
     },
-    resolveElectronPath: () => path.join("node_modules", "electron", "dist", "electron"),
-    existsSync: () => true,
+    extract: async (archive, options) => {
+      calls.extract.push({ archive, options });
+      executableExists = true;
+    },
+    fs: {
+      existsSync(filePath) {
+        return filePath === executablePath && executableExists;
+      },
+      promises: {
+        mkdir: async (...args) => calls.mkdir.push(args),
+        writeFile: async (...args) => calls.write.push(args),
+      },
+    },
   });
 
   assert.equal(result.ok, true);
-  assert.equal(calls.length, 1);
-  assert.equal(calls[0].command, "node");
-  assert.deepEqual(calls[0].args, [path.join("node_modules", "electron", "install.js")]);
-  assert.equal(calls[0].options.env.ELECTRON_SKIP_BINARY_DOWNLOAD, undefined);
-  assert.equal(calls[0].options.env.ELECTRON_MIRROR, "https://example.invalid/");
-  assert.equal(calls[0].options.stdio, "inherit");
+  assert.equal(result.path, executablePath);
+  assert.equal(calls.download.length, 1);
+  assert.deepEqual(calls.download[0], {
+    version: "41.0.2",
+    artifactName: "electron",
+    platform: "linux",
+    arch: "x64",
+    cacheRoot: undefined,
+    checksums: { "electron-v41.0.2-linux-x64.zip": "sha256" },
+  });
+  assert.deepEqual(calls.extract, [{
+    archive: path.join("cache", "electron.zip"),
+    options: { dir: path.join(packageRoot, "dist") },
+  }]);
+  assert.deepEqual(calls.write, [[path.join(packageRoot, "path.txt"), "electron"]]);
 });
 
-test("installElectronRuntime reports installer and binary verification failures", () => {
-  assert.throws(
+test("installElectronRuntime reports download and binary verification failures", async () => {
+  await assert.rejects(
     () => installer.installElectronRuntime({
-      spawnSync: () => ({ status: 7 }),
-      resolveElectronPath: () => "unused",
-      existsSync: () => true,
+      platform: "linux",
+      arch: "x64",
+      packageRoot: "/repo/node_modules/electron",
+      packageInfo: { version: "41.0.2" },
+      checksums: {},
+      downloadArtifact: async () => {
+        throw new Error("offline");
+      },
+      extract: async () => {},
+      fs: {
+        existsSync: () => false,
+        promises: {
+          mkdir: async () => {},
+          writeFile: async () => {},
+        },
+      },
     }),
-    /status 7/
+    /offline/
   );
 
-  assert.throws(
+  await assert.rejects(
     () => installer.installElectronRuntime({
-      spawnSync: () => ({ status: 0 }),
-      resolveElectronPath: () => "/missing/electron",
-      existsSync: () => false,
+      platform: "linux",
+      arch: "x64",
+      packageRoot: "/repo/node_modules/electron",
+      packageInfo: { version: "41.0.2" },
+      checksums: {},
+      downloadArtifact: async () => "/cache/electron.zip",
+      extract: async () => {},
+      fs: {
+        existsSync: () => false,
+        promises: {
+          mkdir: async () => {},
+          writeFile: async () => {},
+        },
+      },
     }),
     /executable was not found/
   );
