@@ -56,6 +56,10 @@ test("installElectronRuntime downloads and registers Electron even when npm skip
     arch: "x64",
     cacheRoot: undefined,
     checksums: { "electron-v41.0.2-linux-x64.zip": "sha256" },
+    downloadOptions: {
+      timeout: { request: installer.DEFAULT_DOWNLOAD_TIMEOUT_MS },
+      retry: { limit: installer.DEFAULT_DOWNLOAD_RETRY_LIMIT },
+    },
   });
   assert.deepEqual(calls.extract, [{
     archive: path.join("cache", "electron.zip"),
@@ -108,6 +112,26 @@ test("installElectronRuntime reports download and binary verification failures",
   );
 });
 
+test("prepareElectronModuleForTests makes require('electron') loadable without a binary", async () => {
+  const writes = [];
+  const result = await installer.prepareElectronModuleForTests({
+    platform: "linux",
+    packageRoot: "/repo/node_modules/electron",
+    fs: {
+      promises: {
+        writeFile: async (...args) => writes.push(args),
+      },
+    },
+  });
+
+  assert.equal(result.ok, true);
+  assert.equal(result.testStub, true);
+  assert.deepEqual(writes, [[
+    path.join("/repo/node_modules/electron", "path.txt"),
+    "electron",
+  ]]);
+});
+
 test("runInstallElectronCli keeps Node alive until installation settles", async () => {
   const writes = [];
   const cleared = [];
@@ -117,6 +141,7 @@ test("runInstallElectronCli keeps Node alive until installation settles", async 
   });
 
   const completion = installer.runInstallElectronCli({
+    argv: [],
     installElectronRuntime: () => installPromise,
     setInterval: () => 42,
     clearInterval: (handle) => cleared.push(handle),

@@ -16,6 +16,7 @@ permissions:
 jobs:
   test:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - name: Check out source
         uses: actions/checkout@v6
@@ -29,7 +30,7 @@ jobs:
       - name: Install dependencies
         run: |
           npm ci
-          npm run ensure:electron
+          npm run prepare:test-runtime
 
       - name: Check JavaScript syntax
         run: npm run check:syntax
@@ -68,9 +69,7 @@ jobs:
           cache: npm
 
       - name: Install dependencies
-        run: |
-          npm ci
-          npm run ensure:electron
+        run: npm ci
 
       - name: Build Windows
         if: matrix.target == 'windows'

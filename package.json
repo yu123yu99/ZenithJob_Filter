@@ -15,6 +15,7 @@
     "fetch:sidecars": "node scripts/fetch-sidecar-binaries.js",
     "verify:sidecars": "node scripts/verify-sidecar-binaries.js",
     "ensure:electron": "node scripts/install-electron-runtime.js",
+    "prepare:test-runtime": "node scripts/install-electron-runtime.js --test-stub",
     "prebuild": "node scripts/verify-sidecar-binaries.js",
     "prebuild:win:x64": "node scripts/verify-sidecar-binaries.js",
     "prebuild:win:arm64": "node scripts/verify-sidecar-binaries.js",

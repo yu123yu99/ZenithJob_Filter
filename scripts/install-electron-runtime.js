@@ -5,6 +5,9 @@ const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 
+const DEFAULT_DOWNLOAD_TIMEOUT_MS = 180000;
+const DEFAULT_DOWNLOAD_RETRY_LIMIT = 2;
+
 function getPlatformExecutable(platform) {
   switch (platform) {
     case "darwin":
@@ -23,6 +26,27 @@ function getPlatformExecutable(platform) {
 
 function resolveElectronPackageRoot() {
   return path.dirname(require.resolve("electron/package.json"));
+}
+
+function readPositiveInteger(value, fallback) {
+  const parsed = Number.parseInt(String(value || ""), 10);
+  return Number.isInteger(parsed) && parsed > 0 ? parsed : fallback;
+}
+
+async function prepareElectronModuleForTests(options = {}) {
+  const platform = options.platform || process.platform;
+  const packageRoot = options.packageRoot || resolveElectronPackageRoot();
+  const fsImpl = options.fs || fs;
+  const executableRelativePath = getPlatformExecutable(platform);
+  await fsImpl.promises.writeFile(
+    path.join(packageRoot, "path.txt"),
+    executableRelativePath
+  );
+  return {
+    ok: true,
+    testStub: true,
+    path: path.join(packageRoot, "dist", executableRelativePath),
+  };
 }
 
 async function installElectronRuntime(options = {}) {
@@ -54,6 +78,20 @@ async function installElectronRuntime(options = {}) {
     arch,
     cacheRoot: env.electron_config_cache,
     checksums,
+    downloadOptions: {
+      timeout: {
+        request: readPositiveInteger(
+          env.CLAWD_ELECTRON_DOWNLOAD_TIMEOUT_MS,
+          DEFAULT_DOWNLOAD_TIMEOUT_MS
+        ),
+      },
+      retry: {
+        limit: readPositiveInteger(
+          env.CLAWD_ELECTRON_DOWNLOAD_RETRY_LIMIT,
+          DEFAULT_DOWNLOAD_RETRY_LIMIT
+        ),
+      },
+    },
   });
 
   await extract(archivePath, { dir: distPath });
@@ -67,7 +105,11 @@ async function installElectronRuntime(options = {}) {
 }
 
 async function runInstallElectronCli(options = {}) {
-  const install = options.installElectronRuntime || installElectronRuntime;
+  const argv = options.argv || process.argv.slice(2);
+  const install = options.installElectronRuntime
+    || (argv.includes("--test-stub")
+      ? prepareElectronModuleForTests
+      : installElectronRuntime);
   const setIntervalImpl = options.setInterval || setInterval;
   const clearIntervalImpl = options.clearInterval || clearInterval;
   const stdout = options.stdout || process.stdout;
@@ -93,8 +135,12 @@ if (require.main === module) {
 }
 
 module.exports = {
+  DEFAULT_DOWNLOAD_RETRY_LIMIT,
+  DEFAULT_DOWNLOAD_TIMEOUT_MS,
   getPlatformExecutable,
   installElectronRuntime,
+  prepareElectronModuleForTests,
+  readPositiveInteger,
   resolveElectronPackageRoot,
   runInstallElectronCli,
 };
