@@ -282,7 +282,7 @@ describe("package build config", () => {
       assert.match(workflow, /actions\/checkout@v\d+/);
       assert.match(workflow, /actions\/setup-node@v\d+/);
       assert.match(workflow, /\bnpm ci\b/);
-      assert.match(workflow, /\bnpm rebuild electron\b/);
+      assert.match(workflow, /\bnpm run ensure:electron\b/);
       assert.match(workflow, /\bnpm run check:syntax\b/);
       assert.match(workflow, /\bnpm run test:coverage\b/);
       assert.match(workflow, /windows-latest/);
