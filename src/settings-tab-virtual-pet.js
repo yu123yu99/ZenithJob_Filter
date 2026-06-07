@@ -23,6 +23,19 @@
         affectionIncreaseRate: 5.0,
         affectionDecayRate: 0.01,
         pomodoroFocusFatigueOffset: 20.0,
+        starveThreshold: 95,
+        starveAffectionDecayRate: 0.1,
+        eyeExerciseFatigueReduction: 3,
+        eyeExerciseAffectionMultiplier: 0.5,
+        feedHungerReduction: 30,
+        sadLetterAffectionThreshold: 10,
+        sadLetterTriggerDurationMs: 1800000,
+        lateNightActiveThresholdMs: 300000,
+        gameWinAffectionReward: 5,
+        gameWinFatigueReduction: 3,
+        gameLoseAffectionReward: 2,
+        gameLoseFatigueIncrease: 1,
+        gameTieAffectionReward: 3,
       },
       stats: (s && s.virtualPetStats) || {
         hunger: 20,
@@ -207,6 +220,66 @@
       ));
 
       parent.appendChild(helpers.buildSection(t("virtualPetSectionRates") || "速率配置", rateRows));
+
+      // ── Section 5: 互动与惩罚微调 ──
+      const tuningRows = [];
+      tuningRows.push(buildRateRow(
+        "virtualPetFeedHungerReduction", "virtualPetFeedHungerReductionDesc",
+        "feedHungerReduction", 30, "unitPoints"
+      ));
+      tuningRows.push(buildRateRow(
+        "virtualPetEyeExerciseFatigueReduction", "virtualPetEyeExerciseFatigueReductionDesc",
+        "eyeExerciseFatigueReduction", 3, "unitPoints"
+      ));
+      tuningRows.push(buildRateRow(
+        "virtualPetEyeExerciseAffectionMultiplier", "virtualPetEyeExerciseAffectionMultiplierDesc",
+        "eyeExerciseAffectionMultiplier", 0.5, "unitMultiplier"
+      ));
+      tuningRows.push(buildRateRow(
+        "virtualPetStarveThreshold", "virtualPetStarveThresholdDesc",
+        "starveThreshold", 95, "unitPoints"
+      ));
+      tuningRows.push(buildRateRow(
+        "virtualPetStarveAffectionDecayRate", "virtualPetStarveAffectionDecayRateDesc",
+        "starveAffectionDecayRate", 0.1, "unitPerMin"
+      ));
+      tuningRows.push(buildRateRow(
+        "virtualPetSadLetterAffectionThreshold", "virtualPetSadLetterAffectionThresholdDesc",
+        "sadLetterAffectionThreshold", 10, "unitPoints"
+      ));
+      tuningRows.push(buildRateRow(
+        "virtualPetSadLetterTriggerDurationMs", "virtualPetSadLetterTriggerDurationMsDesc",
+        "sadLetterTriggerDurationMs", 1800000, "unitMs"
+      ));
+      tuningRows.push(buildRateRow(
+        "virtualPetLateNightActiveThresholdMs", "virtualPetLateNightActiveThresholdMsDesc",
+        "lateNightActiveThresholdMs", 300000, "unitMs"
+      ));
+      parent.appendChild(helpers.buildSection(t("virtualPetSectionTuning") || "互动与惩罚微调", tuningRows));
+
+      // ── Section 6: 小游戏数值设定 ──
+      const gameRows = [];
+      gameRows.push(buildRateRow(
+        "virtualPetGameWinAffectionReward", "virtualPetGameWinAffectionRewardDesc",
+        "gameWinAffectionReward", 5, "unitPoints"
+      ));
+      gameRows.push(buildRateRow(
+        "virtualPetGameWinFatigueReduction", "virtualPetGameWinFatigueReductionDesc",
+        "gameWinFatigueReduction", 3, "unitPoints"
+      ));
+      gameRows.push(buildRateRow(
+        "virtualPetGameLoseAffectionReward", "virtualPetGameLoseAffectionRewardDesc",
+        "gameLoseAffectionReward", 2, "unitPoints"
+      ));
+      gameRows.push(buildRateRow(
+        "virtualPetGameLoseFatigueIncrease", "virtualPetGameLoseFatigueIncreaseDesc",
+        "gameLoseFatigueIncrease", 1, "unitPoints"
+      ));
+      gameRows.push(buildRateRow(
+        "virtualPetGameTieAffectionReward", "virtualPetGameTieAffectionRewardDesc",
+        "gameTieAffectionReward", 3, "unitPoints"
+      ));
+      parent.appendChild(helpers.buildSection(t("virtualPetSectionGames") || "小游戏数值设定", gameRows));
 
       // ── Section 4: 自定义台词 ──
       const speechRows = [];
