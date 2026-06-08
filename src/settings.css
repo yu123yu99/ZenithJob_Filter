@@ -3825,6 +3825,13 @@ html, body {
   font-size: 12px;
   padding: 5px 10px;
 }
+.activity-permission-deny {
+  color: var(--toast-error);
+  border-color: color-mix(in srgb, var(--toast-error) 32%, var(--border));
+}
+.activity-permission-deny:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--toast-error) 10%, var(--panel-bg));
+}
 .activity-details-panel {
   padding: 16px;
   border: 1px solid color-mix(in srgb, var(--accent) 34%, var(--border));

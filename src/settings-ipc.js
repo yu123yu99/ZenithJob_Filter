@@ -142,6 +142,7 @@ function registerSettingsIpc(options = {}) {
   }));
   const getSessionSnapshot = options.getSessionSnapshot || (() => ({ sessions: [], orderedIds: [] }));
   const getPendingPermissions = options.getPendingPermissions || (() => []);
+  const resolvePermissionEntry = options.resolvePermissionEntry || null;
   const now = options.now || (() => Date.now());
   const aboutHeroSvgPath = options.aboutHeroSvgPath
     || path.join(__dirname, "..", "assets", "svg", "clawd-about-hero.svg");
@@ -203,6 +204,11 @@ function registerSettingsIpc(options = {}) {
     getPendingPermissions,
     now,
   }));
+
+  handle("settings:resolve-pending-permission", (_event, payload) => settingsActivityMain.resolveSettingsPendingPermission({
+    getPendingPermissions,
+    resolvePermissionEntry,
+  }, payload));
 
   handle("settings:export-settings", (event) => settingsToolsMain.exportSettingsSnapshot({
     app,

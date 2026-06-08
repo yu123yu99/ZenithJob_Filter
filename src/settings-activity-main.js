@@ -5,6 +5,12 @@ function numberOrZero(value) {
   return Number.isFinite(n) ? n : 0;
 }
 
+function nullableString(value) {
+  if (value === null || value === undefined) return null;
+  const text = String(value);
+  return text ? text : null;
+}
+
 function readSessionSnapshot(getSessionSnapshot) {
   if (typeof getSessionSnapshot !== "function") {
     return { sessions: [], orderedIds: [] };
@@ -101,6 +107,26 @@ function permissionKind(entry) {
   return "actionable";
 }
 
+function normalizePermissionDescriptor(payload) {
+  const input = payload && typeof payload === "object" && !Array.isArray(payload) ? payload : {};
+  return {
+    action: input.action === "deny" ? "deny" : (input.action === "allow" ? "allow" : null),
+    sessionId: input.sessionId ? String(input.sessionId) : "",
+    agentId: nullableString(input.agentId),
+    toolName: nullableString(input.toolName),
+    createdAt: numberOrZero(input.createdAt),
+    kind: input.kind ? String(input.kind) : "",
+  };
+}
+
+function permissionMatchesDescriptor(entry, descriptor) {
+  if (!entry || !descriptor || !descriptor.sessionId) return false;
+  return String(entry.sessionId || "") === descriptor.sessionId
+    && nullableString(entry.agentId) === descriptor.agentId
+    && nullableString(entry.toolName) === descriptor.toolName
+    && numberOrZero(entry.createdAt) === descriptor.createdAt;
+}
+
 function sanitizePermissionEntry(entry) {
   return {
     sessionId: entry && entry.sessionId ? String(entry.sessionId) : "",
@@ -108,6 +134,55 @@ function sanitizePermissionEntry(entry) {
     toolName: entry && entry.toolName ? String(entry.toolName) : null,
     createdAt: numberOrZero(entry && entry.createdAt),
     kind: permissionKind(entry),
+  };
+}
+
+function resolveSettingsPendingPermission(options = {}, payload) {
+  const descriptor = normalizePermissionDescriptor(payload);
+  if (!descriptor.action) {
+    return {
+      status: "error",
+      code: "invalid_action",
+      message: "Pending approval action must be allow or deny",
+    };
+  }
+  if (!descriptor.sessionId) {
+    return {
+      status: "error",
+      code: "invalid_descriptor",
+      message: "Pending approval descriptor must include a sessionId",
+    };
+  }
+  if (typeof options.resolvePermissionEntry !== "function") {
+    return {
+      status: "error",
+      code: "unavailable",
+      message: "Pending approval resolution is unavailable",
+    };
+  }
+  const entries = readPendingPermissions(options.getPendingPermissions);
+  const entry = entries.find((candidate) => permissionMatchesDescriptor(candidate, descriptor));
+  if (!entry) {
+    return {
+      status: "missing",
+      code: "not_found",
+      message: "Pending approval was not found",
+    };
+  }
+  if (permissionKind(entry) !== "actionable" || descriptor.kind !== "actionable") {
+    return {
+      status: "error",
+      code: "not_actionable",
+      message: "Only actionable pending approvals can be resolved from Settings",
+    };
+  }
+  options.resolvePermissionEntry(entry, descriptor.action, descriptor.action === "deny" ? "Denied from Settings Activity" : undefined);
+  return {
+    status: "ok",
+    action: descriptor.action,
+    sessionId: descriptor.sessionId,
+    agentId: descriptor.agentId,
+    toolName: descriptor.toolName,
   };
 }
 
@@ -149,8 +224,12 @@ function buildSettingsActivitySnapshot(options = {}) {
 
 module.exports = {
   buildSettingsActivitySnapshot,
+  resolveSettingsPendingPermission,
   __test: {
+    normalizePermissionDescriptor,
     permissionKind,
+    permissionMatchesDescriptor,
+    resolveSettingsPendingPermission,
     sanitizePermissionEntry,
     sanitizeSessionEntry,
     summarizePermissions,

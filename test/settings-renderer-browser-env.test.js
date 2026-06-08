@@ -1303,6 +1303,10 @@ function loadActivityTabForTest({
         calls.push({ name: "settingsAPI.ackCompletion", sessionId });
         return Promise.resolve({ status: "ok" });
       },
+      resolvePendingPermission: (payload) => {
+        calls.push({ name: "settingsAPI.resolvePendingPermission", payload });
+        return Promise.resolve({ status: "ok" });
+      },
       ...settingsAPI,
     },
   };
@@ -1347,6 +1351,10 @@ function loadActivityTabForTest({
         activityDetailsOpenHint: "Open details",
         activityUpdatedAt: "Updated",
         activityCreatedAt: "Created",
+        activityAllowApproval: "Allow",
+        activityDenyApproval: "Deny",
+        activityApprovalAllowed: "Approval allowed.",
+        activityApprovalDenied: "Approval denied.",
         activityLoading: "Loading activity...",
         activitySummarySessions: "Sessions",
         activitySummaryRunning: "Running",
@@ -1588,7 +1596,9 @@ describe("settings renderer browser environment", () => {
     assert.ok(activitySource.includes('requireSettingsApi("focusSession")'));
     assert.ok(activitySource.includes('requireSettingsApi("hideSession")'));
     assert.ok(activitySource.includes('requireSettingsApi("ackCompletion")'));
+    assert.ok(activitySource.includes('requireSettingsApi("resolvePendingPermission")'));
     assert.ok(preloadSource.includes('ipcRenderer.invoke("settings:get-activity-snapshot")'));
+    assert.ok(preloadSource.includes('ipcRenderer.invoke("settings:resolve-pending-permission"'));
     assert.ok(preloadSource.includes('ipcRenderer.send("dashboard:focus-session"'));
     assert.ok(preloadSource.includes('ipcRenderer.invoke("dashboard:hide-session"'));
     assert.ok(preloadSource.includes('ipcRenderer.invoke("session:ack-completion"'));
@@ -1616,6 +1626,10 @@ describe("settings renderer browser environment", () => {
       "activityDetailsOpenHint",
       "activityUpdatedAt",
       "activityCreatedAt",
+      "activityAllowApproval",
+      "activityDenyApproval",
+      "activityApprovalAllowed",
+      "activityApprovalDenied",
       "activitySummarySessions",
       "activitySummaryPending",
       "activitySessionsSection",
@@ -1851,6 +1865,55 @@ describe("settings renderer browser environment", () => {
     details.querySelectorAll("button").find((button) => button.textContent === "Close details")
       .dispatchEvent({ type: "click" });
     assert.strictEqual(harness.content.querySelector(".activity-details-panel"), null);
+  });
+
+  it("lets Activity pending approvals be allowed or denied from cards and details", async () => {
+    const harness = loadActivityTabForTest();
+    for (let i = 0; i < 4; i++) await Promise.resolve();
+
+    const permissionCard = harness.content.querySelectorAll(".activity-permission-card")
+      .find((card) => card.querySelector(".activity-card-title").textContent === "shell_command");
+    assert.ok(permissionCard, "actionable permission card should render");
+    assert.deepStrictEqual(
+      permissionCard.querySelectorAll("button").map((button) => button.textContent),
+      ["Allow", "Deny"]
+    );
+
+    permissionCard.querySelectorAll("button").find((button) => button.textContent === "Allow")
+      .dispatchEvent({ type: "click" });
+    for (let i = 0; i < 8; i++) await Promise.resolve();
+    assert.deepStrictEqual(
+      JSON.parse(JSON.stringify(harness.calls.find((call) => call.name === "settingsAPI.resolvePendingPermission").payload)),
+      {
+        action: "allow",
+        sessionId: "s-running",
+        agentId: "codex",
+        toolName: "shell_command",
+        createdAt: 1200,
+        kind: "actionable",
+      }
+    );
+    assert.ok(harness.toasts.some((toast) => toast.message === "Approval allowed."));
+
+    const passiveCard = harness.content.querySelectorAll(".activity-permission-card")
+      .find((card) => card.querySelector(".activity-card-title").textContent === "passive");
+    assert.ok(passiveCard, "passive notification card should render");
+    assert.deepStrictEqual(passiveCard.querySelectorAll("button"), []);
+
+    const runningCard = harness.content.querySelectorAll(".activity-session-card")
+      .find((card) => card.querySelector(".activity-card-title").textContent === "Run tests");
+    runningCard.dispatchEvent({ type: "click" });
+    const details = harness.content.querySelector(".activity-details-panel");
+    const detailDeny = details.querySelectorAll("button").find((button) => button.textContent === "Deny");
+    assert.ok(detailDeny, "related approval in details should expose deny");
+    detailDeny.dispatchEvent({ type: "click" });
+    for (let i = 0; i < 8; i++) await Promise.resolve();
+    assert.ok(harness.calls.some((call) =>
+      call.name === "settingsAPI.resolvePendingPermission"
+      && call.payload.action === "deny"
+      && call.payload.sessionId === "s-running"
+    ));
+    assert.ok(harness.toasts.some((toast) => toast.message === "Approval denied."));
   });
 
   it("registers the Tools tab and keeps it browser-script friendly", () => {

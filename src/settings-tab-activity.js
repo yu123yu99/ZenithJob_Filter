@@ -342,6 +342,58 @@
     return button;
   }
 
+  function buildPermissionDescriptor(entry, action) {
+    return {
+      action,
+      sessionId: entry && entry.sessionId ? String(entry.sessionId) : "",
+      agentId: entry && entry.agentId ? String(entry.agentId) : null,
+      toolName: entry && entry.toolName ? String(entry.toolName) : null,
+      createdAt: number(entry && entry.createdAt),
+      kind: entry && entry.kind ? String(entry.kind) : "",
+    };
+  }
+
+  async function runPermissionAction(button, entry, action, successKey) {
+    const idleLabel = button ? button.textContent : "";
+    setButtonBusy(button, true, t("toolsWorking"), idleLabel);
+    try {
+      ensureActionOk(
+        await requireSettingsApi("resolvePendingPermission")(buildPermissionDescriptor(entry, action)),
+        "activityLoadFailed"
+      );
+      showToast(t(successKey));
+      if (currentMount) {
+        const result = await requireSettingsApi("getActivitySnapshot")();
+        if (result && result.status === "ok") renderActivitySnapshot(currentMount, result);
+      }
+    } catch (err) {
+      showToast((err && err.message) || t("activityLoadFailed"), { error: true, ttl: 6000 });
+    } finally {
+      setButtonBusy(button, false, t("toolsWorking"), idleLabel);
+    }
+  }
+
+  function createPermissionActionButton(labelKey, entry, action, successKey) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = `soft-btn activity-card-btn activity-permission-${action}`;
+    button.textContent = t(labelKey);
+    button.addEventListener("click", (event) => {
+      event.stopPropagation();
+      void runPermissionAction(button, entry, action, successKey);
+    });
+    return button;
+  }
+
+  function renderPermissionActions(parent, entry) {
+    if (!entry || entry.kind !== "actionable") return;
+    const actions = document.createElement("div");
+    actions.className = "activity-card-actions activity-permission-actions";
+    actions.appendChild(createPermissionActionButton("activityAllowApproval", entry, "allow", "activityApprovalAllowed"));
+    actions.appendChild(createPermissionActionButton("activityDenyApproval", entry, "deny", "activityApprovalDenied"));
+    parent.appendChild(actions);
+  }
+
   function renderSessionActions(card, entry) {
     if (!entry || !entry.id) return;
     const actions = document.createElement("div");
@@ -435,6 +487,7 @@
     meta.appendChild(createMeta("activityKind", entry.kind || "-"));
     meta.appendChild(createMeta("activityCreatedAt", formatTime(entry.createdAt)));
     item.appendChild(meta);
+    renderPermissionActions(item, entry);
     parent.appendChild(item);
   }
 
@@ -526,6 +579,7 @@
     meta.appendChild(createMeta("activityKind", entry.kind || "-"));
     meta.appendChild(createMeta("activityState", entry.sessionId || "-"));
     card.appendChild(meta);
+    renderPermissionActions(card, entry);
     return card;
   }
 

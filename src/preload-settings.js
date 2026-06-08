@@ -84,6 +84,7 @@ contextBridge.exposeInMainWorld("settingsAPI", {
   getAboutInfo: () => ipcRenderer.invoke("settings:get-about-info"),
   checkForUpdates: () => ipcRenderer.invoke("settings:check-for-updates"),
   getActivitySnapshot: () => ipcRenderer.invoke("settings:get-activity-snapshot"),
+  resolvePendingPermission: (payload) => ipcRenderer.invoke("settings:resolve-pending-permission", payload),
   focusSession: (sessionId) => ipcRenderer.send("dashboard:focus-session", sessionId),
   hideSession: (sessionId) => ipcRenderer.invoke("dashboard:hide-session", sessionId),
   ackCompletion: (sessionId) => ipcRenderer.invoke("session:ack-completion", sessionId),

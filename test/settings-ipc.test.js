@@ -206,6 +206,7 @@ function createHarness(overrides = {}) {
     getLanWsServer: overrides.getLanWsServer || (() => null),
     getSessionSnapshot: overrides.getSessionSnapshot,
     getPendingPermissions: overrides.getPendingPermissions,
+    resolvePermissionEntry: overrides.resolvePermissionEntry,
     now: overrides.now || (() => 12345),
   });
   return { ipcMain, runtime, calls, activeTheme, userDataDir };
@@ -221,6 +222,7 @@ test("settings IPC registers owned channels and leaves animation override channe
   assert.ok(ipcMain.handlers.has("settings:get-quick-command-presets"));
   assert.ok(ipcMain.handlers.has("settings:send-quick-command"));
   assert.ok(ipcMain.handlers.has("settings:get-activity-snapshot"));
+  assert.ok(ipcMain.handlers.has("settings:resolve-pending-permission"));
   assert.ok(ipcMain.handlers.has("settings:export-settings"));
   assert.ok(ipcMain.handlers.has("settings:open-user-data-dir"));
   assert.ok(ipcMain.handlers.has("settings:clear-theme-cache"));
@@ -330,6 +332,84 @@ test("settings Activity IPC summarizes sessions and pending permissions without 
     },
   ]);
   assert.strictEqual(JSON.stringify(result).includes("secret-token"), false);
+});
+
+test("settings Activity IPC resolves only actionable pending permissions by safe descriptor", async () => {
+  const resolved = [];
+  const actionable = {
+    sessionId: "s-running",
+    agentId: "codex",
+    toolName: "shell_command",
+    toolInput: { command: "secret-token" },
+    createdAt: 1200,
+  };
+  const passive = {
+    sessionId: "notify",
+    agentId: "codex",
+    toolName: "CodexExec",
+    isCodexNotify: true,
+    createdAt: 1300,
+  };
+  const { ipcMain } = createHarness({
+    getPendingPermissions: () => [actionable, passive],
+    resolvePermissionEntry: (entry, action, message) => {
+      resolved.push({ entry, action, message });
+    },
+  });
+
+  assert.deepStrictEqual(
+    await ipcMain.invoke("settings:resolve-pending-permission", {
+      sessionId: "s-running",
+      agentId: "codex",
+      toolName: "shell_command",
+      createdAt: 1200,
+      kind: "actionable",
+      action: "allow",
+    }),
+    {
+      status: "ok",
+      action: "allow",
+      sessionId: "s-running",
+      agentId: "codex",
+      toolName: "shell_command",
+    }
+  );
+  assert.strictEqual(resolved.length, 1);
+  assert.strictEqual(resolved[0].entry, actionable);
+  assert.strictEqual(resolved[0].action, "allow");
+
+  assert.deepStrictEqual(
+    await ipcMain.invoke("settings:resolve-pending-permission", {
+      sessionId: "notify",
+      agentId: "codex",
+      toolName: "CodexExec",
+      createdAt: 1300,
+      kind: "passive",
+      action: "deny",
+    }),
+    {
+      status: "error",
+      code: "not_actionable",
+      message: "Only actionable pending approvals can be resolved from Settings",
+    }
+  );
+  assert.strictEqual(resolved.length, 1);
+
+  assert.deepStrictEqual(
+    await ipcMain.invoke("settings:resolve-pending-permission", {
+      sessionId: "s-running",
+      agentId: "codex",
+      toolName: "shell_command",
+      createdAt: 1200,
+      kind: "actionable",
+      action: "maybe",
+    }),
+    {
+      status: "error",
+      code: "invalid_action",
+      message: "Pending approval action must be allow or deny",
+    }
+  );
 });
 
 test("settings Tools IPC exports the current settings snapshot to a user-picked JSON file", async () => {
