@@ -113,6 +113,7 @@ function makeZip(entries) {
 function createHarness(overrides = {}) {
   const calls = [];
   const ipcMain = new FakeIpcMain();
+  const userDataDir = overrides.userDataDir || path.join(os.tmpdir(), "clawd-user-data");
   const activeTheme = overrides.activeTheme || {
     _id: "clawd",
     sounds: { complete: "complete.mp3" },
@@ -145,6 +146,7 @@ function createHarness(overrides = {}) {
   };
   const dialog = overrides.dialog || {
     showOpenDialog: async () => ({ canceled: true }),
+    showSaveDialog: async () => ({ canceled: true }),
     showMessageBox: async () => ({ response: 1 }),
   };
   const shell = overrides.shell || {
@@ -167,7 +169,14 @@ function createHarness(overrides = {}) {
   };
   const runtime = registerSettingsIpc({
     ipcMain,
-    app: { getVersion: () => "1.2.3" },
+    app: overrides.app || {
+      getVersion: () => "1.2.3",
+      getPath: (name) => {
+        if (name === "userData") return userDataDir;
+        if (name === "documents") return path.join(userDataDir, "Documents");
+        return userDataDir;
+      },
+    },
     BrowserWindow: {
       fromWebContents: (sender) => ({ id: "parent", sender }),
     },
@@ -195,9 +204,11 @@ function createHarness(overrides = {}) {
     checkForUpdates: (manual) => calls.push(["checkForUpdates", manual]),
     aboutHeroSvgPath: overrides.aboutHeroSvgPath || path.join(__dirname, "missing-about-hero.svg"),
     getLanWsServer: overrides.getLanWsServer || (() => null),
+    getSessionSnapshot: overrides.getSessionSnapshot,
+    getPendingPermissions: overrides.getPendingPermissions,
     now: overrides.now || (() => 12345),
   });
-  return { ipcMain, runtime, calls, activeTheme };
+  return { ipcMain, runtime, calls, activeTheme, userDataDir };
 }
 
 test("settings IPC registers owned channels and leaves animation override channels to their module", () => {
@@ -209,6 +220,10 @@ test("settings IPC registers owned channels and leaves animation override channe
   assert.ok(ipcMain.handlers.has("settings:test-hardware-buddy-approval"));
   assert.ok(ipcMain.handlers.has("settings:get-quick-command-presets"));
   assert.ok(ipcMain.handlers.has("settings:send-quick-command"));
+  assert.ok(ipcMain.handlers.has("settings:get-activity-snapshot"));
+  assert.ok(ipcMain.handlers.has("settings:export-settings"));
+  assert.ok(ipcMain.handlers.has("settings:open-user-data-dir"));
+  assert.ok(ipcMain.handlers.has("settings:clear-theme-cache"));
   assert.ok(ipcMain.handlers.has("settings:open-user-themes-dir"));
   assert.ok(ipcMain.handlers.has("settings:import-user-theme-zip"));
   assert.ok(ipcMain.handlers.has("settings:refresh-codex-pets"));
@@ -227,6 +242,158 @@ test("settings IPC registers owned channels and leaves animation override channe
 
   assert.strictEqual(ipcMain.handlers.size, 0);
   assert.strictEqual(ipcMain.listeners.size, 0);
+});
+
+test("settings Activity IPC summarizes sessions and pending permissions without exposing tool input", async () => {
+  const { ipcMain } = createHarness({
+    getSessionSnapshot: () => ({
+      sessions: [
+        {
+          id: "s-running",
+          agentId: "codex",
+          displayTitle: "Run tests",
+          state: "working",
+          badge: "running",
+          cwd: "D:\\repo",
+          updatedAt: 1000,
+          lastEvent: { rawEvent: "PreToolUse", at: 1000 },
+        },
+        {
+          id: "s-done",
+          agentId: "claude-code",
+          displayTitle: "Fix bug",
+          state: "idle",
+          badge: "done",
+          cwd: "D:\\repo",
+          updatedAt: 900,
+          requiresCompletionAck: true,
+          lastEvent: { rawEvent: "Stop", at: 900 },
+        },
+      ],
+      orderedIds: ["s-running", "s-done"],
+    }),
+    getPendingPermissions: () => [
+      {
+        sessionId: "s-running",
+        agentId: "codex",
+        toolName: "shell_command",
+        toolInput: { command: "secret-token" },
+        createdAt: 1200,
+      },
+      { sessionId: "notify", agentId: "codex", isCodexNotify: true },
+      { sessionId: "test", agentId: "hardware", isHardwareBuddyTest: true },
+    ],
+    now: () => 1500,
+  });
+
+  const result = await ipcMain.invoke("settings:get-activity-snapshot");
+
+  assert.strictEqual(result.status, "ok");
+  assert.strictEqual(result.generatedAt, 1500);
+  assert.deepStrictEqual(result.sessions.summary, {
+    total: 2,
+    running: 1,
+    done: 1,
+    interrupted: 0,
+    idle: 0,
+    headless: 0,
+    requiresCompletionAck: 1,
+  });
+  assert.deepStrictEqual(result.pendingPermissions.summary, {
+    total: 3,
+    actionable: 1,
+    passive: 1,
+    hardwareBuddyTest: 1,
+    elicitation: 0,
+  });
+  assert.deepStrictEqual(result.pendingPermissions.entries, [
+    {
+      sessionId: "s-running",
+      agentId: "codex",
+      toolName: "shell_command",
+      createdAt: 1200,
+      kind: "actionable",
+    },
+    {
+      sessionId: "notify",
+      agentId: "codex",
+      toolName: null,
+      createdAt: 0,
+      kind: "passive",
+    },
+    {
+      sessionId: "test",
+      agentId: "hardware",
+      toolName: null,
+      createdAt: 0,
+      kind: "hardwareBuddyTest",
+    },
+  ]);
+  assert.strictEqual(JSON.stringify(result).includes("secret-token"), false);
+});
+
+test("settings Tools IPC exports the current settings snapshot to a user-picked JSON file", async () => {
+  const root = makeTempDir();
+  const exportPath = path.join(root, "clawd-settings-export.json");
+  const { ipcMain } = createHarness({
+    userDataDir: path.join(root, "userData"),
+    settingsController: {
+      getSnapshot: () => ({ lang: "en", size: "P:20" }),
+      applyUpdate: () => ({ status: "ok" }),
+      applyCommand: async () => ({ status: "ok" }),
+    },
+    dialog: {
+      showOpenDialog: async () => ({ canceled: true }),
+      showMessageBox: async () => ({ response: 1 }),
+      showSaveDialog: async (_parent, options) => {
+        assert.strictEqual(options.defaultPath, path.join(root, "userData", "Documents", "clawd-settings-1970-01-01.json"));
+        assert.deepStrictEqual(options.filters, [{ name: "JSON", extensions: ["json"] }]);
+        return { canceled: false, filePath: exportPath };
+      },
+    },
+    now: () => 0,
+  });
+
+  const result = await ipcMain.invoke("settings:export-settings");
+
+  assert.deepStrictEqual(result, { status: "ok", path: exportPath });
+  const saved = JSON.parse(fs.readFileSync(exportPath, "utf8"));
+  assert.strictEqual(saved.type, "clawd-settings-export");
+  assert.strictEqual(saved.version, "1.2.3");
+  assert.deepStrictEqual(saved.settings, { lang: "en", size: "P:20" });
+});
+
+test("settings Tools IPC opens userData and clears only the bounded theme cache directory", async () => {
+  const root = makeTempDir();
+  const userDataDir = path.join(root, "userData");
+  const themeCacheDir = path.join(userDataDir, "theme-cache");
+  fs.mkdirSync(themeCacheDir, { recursive: true });
+  fs.writeFileSync(path.join(themeCacheDir, "stale.txt"), "cache");
+  const opened = [];
+  const { ipcMain } = createHarness({
+    userDataDir,
+    shell: {
+      openPath: async (target) => {
+        opened.push(target);
+        return "";
+      },
+      openExternal: async () => {},
+    },
+  });
+
+  assert.deepStrictEqual(await ipcMain.invoke("settings:open-user-data-dir"), {
+    status: "ok",
+    path: userDataDir,
+  });
+  assert.deepStrictEqual(opened, [userDataDir]);
+
+  assert.deepStrictEqual(await ipcMain.invoke("settings:clear-theme-cache"), {
+    status: "ok",
+    removed: true,
+    path: themeCacheDir,
+  });
+  assert.strictEqual(fs.existsSync(themeCacheDir), false);
+  assert.strictEqual(fs.existsSync(userDataDir), true);
 });
 
 test("mobile connection info reports starting until the LAN bridge has a port", async () => {

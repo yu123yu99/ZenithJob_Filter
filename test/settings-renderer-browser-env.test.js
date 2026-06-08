@@ -14,6 +14,8 @@ const SETTINGS_UI_CORE = path.join(SRC_DIR, "settings-ui-core.js");
 const SETTINGS_ANIM_OVERRIDES_MERGE = path.join(SRC_DIR, "settings-anim-overrides-merge.js");
 const SETTINGS_I18N = path.join(SRC_DIR, "settings-i18n.js");
 const SETTINGS_DOCTOR_MODAL = path.join(SRC_DIR, "settings-doctor-modal.js");
+const SETTINGS_TAB_ACTIVITY = path.join(SRC_DIR, "settings-tab-activity.js");
+const SETTINGS_TAB_TOOLS = path.join(SRC_DIR, "settings-tab-tools.js");
 const SETTINGS_ANIMATION_PREVIEW = path.join(SRC_DIR, "settings-animation-preview.html");
 const PRELOAD_SETTINGS = path.join(SRC_DIR, "preload-settings.js");
 const MAIN_PROCESS = path.join(SRC_DIR, "main.js");
@@ -29,6 +31,8 @@ const TAB_MODULES = [
   path.join(SRC_DIR, "settings-tab-shortcuts.js"),
   path.join(SRC_DIR, "settings-tab-flow-guard.js"),
   path.join(SRC_DIR, "settings-tab-telegram-approval.js"),
+  SETTINGS_TAB_ACTIVITY,
+  SETTINGS_TAB_TOOLS,
   path.join(SRC_DIR, "settings-tab-about.js"),
   path.join(SRC_DIR, "settings-hardware-buddy-panel.js"),
 ];
@@ -1048,6 +1052,345 @@ function loadTelegramApprovalTabForTest({
   return { core, content, updates, commands, render, renderRequests };
 }
 
+function loadToolsTabForTest({
+  doctor = {},
+  doctorModal = {},
+  clipboard,
+  settingsAPI = {},
+  confirm = () => true,
+} = {}) {
+  const body = new FakeElement("body");
+  const content = new FakeElement("main");
+  content.id = "content";
+  body.appendChild(content);
+  const calls = [];
+  const toasts = [];
+  const document = {
+    body,
+    createElement: (tagName) => new FakeElement(tagName),
+    getElementById(id) {
+      if (id === "content") return content;
+      return null;
+    },
+  };
+  const context = {
+    console,
+    document,
+    navigator: {
+      clipboard: clipboard || {
+        writeText: (text) => {
+          calls.push({ name: "clipboard.writeText", text });
+          return Promise.resolve();
+        },
+      },
+    },
+    window: null,
+    globalThis: null,
+    confirm,
+    settingsAPI: {
+      exportSettings: () => {
+        calls.push({ name: "settingsAPI.exportSettings" });
+        return Promise.resolve({ status: "ok", path: "C:\\export.json" });
+      },
+      openUserDataDir: () => {
+        calls.push({ name: "settingsAPI.openUserDataDir" });
+        return Promise.resolve({ status: "ok", path: "C:\\userData" });
+      },
+      clearThemeCache: () => {
+        calls.push({ name: "settingsAPI.clearThemeCache" });
+        return Promise.resolve({ status: "ok", removed: true });
+      },
+      command: (name, payload) => {
+        calls.push({ name: "settingsAPI.command", action: name, payload });
+        return Promise.resolve({
+          status: "ok",
+          cleanup: { summary: { entriesRemoved: 3, agentsAffected: 2, failed: 0 } },
+        });
+      },
+      ...settingsAPI,
+    },
+    doctor: {
+      getReport: () => {
+        calls.push({ name: "doctor.getReport" });
+        return Promise.resolve("local diagnostic report");
+      },
+      openClawdLog: () => {
+        calls.push({ name: "doctor.openClawdLog" });
+        return Promise.resolve({ status: "ok" });
+      },
+      ...doctor,
+    },
+    ClawdSettingsDoctorModal: {
+      open: (core) => {
+        calls.push({ name: "doctorModal.open", activeTab: core && core.state && core.state.activeTab });
+        return Promise.resolve();
+      },
+      ...doctorModal,
+    },
+  };
+  context.window = context;
+  context.globalThis = context;
+  vm.createContext(context);
+  if (!fs.existsSync(SETTINGS_TAB_TOOLS)) {
+    assert.fail("settings-tab-tools.js should exist");
+  }
+  vm.runInContext(fs.readFileSync(SETTINGS_TAB_TOOLS, "utf8"), context);
+  const core = {
+    state: { snapshot: {}, activeTab: "tools" },
+    runtime: {},
+    helpers: {
+      t: (key) => ({
+        toolsTitle: "Tools",
+        toolsSubtitle: "Diagnostics and local maintenance actions.",
+        toolsDoctorSection: "Diagnostics",
+        toolsRunDoctor: "Run Doctor",
+        toolsRunDoctorDesc: "Open the full Clawd Doctor checklist.",
+        toolsCopyDiagnostics: "Copy diagnostic report",
+        toolsCopyDiagnosticsDesc: "Copy the local redacted report.",
+        toolsOpenDebugLog: "Open debug log",
+        toolsOpenDebugLogDesc: "Open the local debug log file.",
+        toolsMaintenanceSection: "Maintenance",
+        toolsExportSettings: "Export settings",
+        toolsExportSettingsDesc: "Save a local settings JSON backup.",
+        toolsOpenUserData: "Open app data folder",
+        toolsOpenUserDataDesc: "Open Clawd's local data directory.",
+        toolsClearThemeCache: "Clear theme cache",
+        toolsClearThemeCacheDesc: "Remove regenerated theme cache files.",
+        toolsClearThemeCacheConfirm: "Clear theme cache?",
+        toolsRemoveIntegrations: "Remove agent integrations",
+        toolsRemoveIntegrationsDesc: "Remove local hooks and plugins managed by Clawd.",
+        toolsRemoveIntegrationsConfirm: "Remove integrations?",
+        toolsActionUnavailable: "Action unavailable.",
+        toolsDoctorOpened: "Doctor opened.",
+        toolsDiagnosticsCopied: "Diagnostic report copied.",
+        toolsSettingsExported: "Settings exported.",
+        toolsUserDataOpened: "App data folder opened.",
+        toolsThemeCacheCleared: "Theme cache cleared.",
+        toolsIntegrationsRemoved: "Removed 3 item(s) from 2 integration(s). Failed: 0.",
+        toolsWorking: "Working...",
+        doctorOpenLogOpened: "Debug log opened",
+      }[key] || key),
+    },
+    ops: {
+      showToast: (message, options = {}) => {
+        toasts.push({ message, options });
+      },
+    },
+    tabs: {},
+  };
+  context.ClawdSettingsTabTools.init(core);
+  function render() {
+    content.innerHTML = "";
+    core.tabs.tools.render(content, core);
+  }
+  render();
+  return { context, core, content, calls, toasts, render };
+}
+
+function loadActivityTabForTest({
+  activitySnapshot,
+  settingsAPI = {},
+  clipboard,
+} = {}) {
+  const body = new FakeElement("body");
+  const content = new FakeElement("main");
+  content.id = "content";
+  body.appendChild(content);
+  const calls = [];
+  const toasts = [];
+  const snapshot = activitySnapshot || {
+    status: "ok",
+    generatedAt: 1500,
+    sessions: {
+      summary: {
+        total: 2,
+        running: 1,
+        done: 1,
+        interrupted: 0,
+        idle: 0,
+        headless: 0,
+        requiresCompletionAck: 1,
+      },
+      entries: [
+        {
+          id: "s-running",
+          agentId: "codex",
+          displayTitle: "Run tests",
+          state: "working",
+          badge: "running",
+          canFocus: true,
+          cwd: "D:\\repo",
+          updatedAt: 1000,
+          lastEvent: { rawEvent: "PreToolUse", at: 1000 },
+        },
+        {
+          id: "s-done",
+          agentId: "claude-code",
+          displayTitle: "Fix bug",
+          state: "idle",
+          badge: "done",
+          cwd: "D:\\repo",
+          updatedAt: 900,
+          requiresCompletionAck: true,
+          lastEvent: { rawEvent: "Stop", at: 900 },
+        },
+      ],
+    },
+    pendingPermissions: {
+      summary: {
+        total: 2,
+        actionable: 1,
+        passive: 1,
+        hardwareBuddyTest: 0,
+        elicitation: 0,
+      },
+      entries: [
+        {
+          sessionId: "s-running",
+          agentId: "codex",
+          toolName: "shell_command",
+          createdAt: 1200,
+          kind: "actionable",
+        },
+        {
+          sessionId: "notify",
+          agentId: "codex",
+          toolName: null,
+          createdAt: 0,
+          kind: "passive",
+        },
+      ],
+    },
+  };
+  const document = {
+    body,
+    createElement: (tagName) => new FakeElement(tagName),
+    getElementById(id) {
+      if (id === "content") return content;
+      return null;
+    },
+  };
+  const context = {
+    console,
+    document,
+    Date,
+    navigator: {
+      clipboard: clipboard || {
+        writeText: (text) => {
+          calls.push({ name: "clipboard.writeText", text });
+          return Promise.resolve();
+        },
+      },
+    },
+    window: null,
+    globalThis: null,
+    settingsAPI: {
+      getActivitySnapshot: () => {
+        calls.push({ name: "settingsAPI.getActivitySnapshot" });
+        return Promise.resolve(snapshot);
+      },
+      openDashboard: () => {
+        calls.push({ name: "settingsAPI.openDashboard" });
+      },
+      focusSession: (sessionId) => {
+        calls.push({ name: "settingsAPI.focusSession", sessionId });
+      },
+      hideSession: (sessionId) => {
+        calls.push({ name: "settingsAPI.hideSession", sessionId });
+        return Promise.resolve({ status: "ok" });
+      },
+      ackCompletion: (sessionId) => {
+        calls.push({ name: "settingsAPI.ackCompletion", sessionId });
+        return Promise.resolve({ status: "ok" });
+      },
+      ...settingsAPI,
+    },
+  };
+  context.window = context;
+  context.globalThis = context;
+  vm.createContext(context);
+  if (!fs.existsSync(SETTINGS_TAB_ACTIVITY)) {
+    assert.fail("settings-tab-activity.js should exist");
+  }
+  vm.runInContext(fs.readFileSync(SETTINGS_TAB_ACTIVITY, "utf8"), context);
+  const core = {
+    state: { snapshot: {}, activeTab: "activity" },
+    runtime: {},
+    helpers: {
+      escapeHtml: (value) => String(value || ""),
+      t: (key) => ({
+        activityTitle: "Activity",
+        activitySubtitle: "Live session and approval overview.",
+        activityRefresh: "Refresh",
+        activityCopySummary: "Copy summary",
+        activityOpenDashboard: "Open dashboard",
+        activityFocusSession: "Focus",
+        activityHideSession: "Hide",
+        activityMarkRead: "Mark read",
+        activitySearchPlaceholder: "Search sessions and approvals",
+        activityFilterAgent: "Agent",
+        activityFilterStatus: "Status",
+        activityFilterAllAgents: "All agents",
+        activityFilterAllStatuses: "All statuses",
+        activityFilterRunning: "Running",
+        activityFilterDone: "Done",
+        activityFilterInterrupted: "Interrupted",
+        activityFilterIdle: "Idle",
+        activityFilterPending: "Pending approvals",
+        activityFilterGrouped: "Group by agent",
+        activityGroupUnknownAgent: "Unknown agent",
+        activityDetailsTitle: "Session details",
+        activityDetailsClose: "Close details",
+        activityDetailsTimeline: "Timeline",
+        activityDetailsPending: "Related approvals",
+        activityDetailsNoPending: "No related approvals.",
+        activityDetailsOpenHint: "Open details",
+        activityUpdatedAt: "Updated",
+        activityCreatedAt: "Created",
+        activityLoading: "Loading activity...",
+        activitySummarySessions: "Sessions",
+        activitySummaryRunning: "Running",
+        activitySummaryPending: "Pending approvals",
+        activitySummaryUnreadDone: "Unread completions",
+        activitySessionsSection: "Recent sessions",
+        activityPendingSection: "Pending approvals",
+        activityNoSessions: "No recent sessions.",
+        activityNoPending: "No pending approvals.",
+        activityAgent: "Agent",
+        activityState: "State",
+        activityBadge: "Badge",
+        activityLastEvent: "Last event",
+        activityCwd: "Folder",
+        activityTool: "Tool",
+        activityKind: "Kind",
+        activitySummaryCopied: "Activity summary copied.",
+        activitySessionFocused: "Session focused.",
+        activitySessionHidden: "Session hidden.",
+        activityCompletionAcked: "Completion marked read.",
+        activityActionUnavailable: "Activity data is unavailable.",
+        activityLoadFailed: "Could not load activity.",
+        activitySummaryGeneratedAt: "Generated at {time}",
+        activitySummaryTextHeader: "Clawd Activity Summary",
+        activitySummaryTextSessions: "Sessions: {total} total, {running} running, {done} done, {interrupted} interrupted",
+        activitySummaryTextPending: "Pending approvals: {actionable} actionable, {total} total",
+      }[key] || key),
+    },
+    ops: {
+      showToast: (message, options = {}) => {
+        toasts.push({ message, options });
+      },
+    },
+    tabs: {},
+  };
+  context.ClawdSettingsTabActivity.init(core);
+  function render() {
+    content.innerHTML = "";
+    core.tabs.activity.render(content, core);
+  }
+  render();
+  return { context, core, content, calls, toasts, render };
+}
+
 function loadAnimOverridesTabForTest({
   runtime,
   modalRoot,
@@ -1201,6 +1544,8 @@ describe("settings renderer browser environment", () => {
       "settings-tab-shortcuts.js",
       "settings-tab-flow-guard.js",
       "settings-tab-telegram-approval.js",
+      "settings-tab-activity.js",
+      "settings-tab-tools.js",
       "settings-tab-about.js",
       "settings-tab-remote-ssh.js",
       "settings-doctor-modal.js",
@@ -1223,6 +1568,417 @@ describe("settings renderer browser environment", () => {
     assert.ok(html.includes('<link rel="stylesheet" href="settings.css">'));
     assert.ok(html.includes("style-src 'self' 'unsafe-inline'"));
     assert.ok(!html.includes("<style>"));
+  });
+
+  it("registers the Activity tab and keeps it browser-script friendly", () => {
+    const html = fs.readFileSync(SETTINGS_HTML, "utf8");
+    const rendererSource = fs.readFileSync(SETTINGS_RENDERER, "utf8");
+    const css = fs.readFileSync(SETTINGS_CSS, "utf8");
+    const i18nSource = fs.readFileSync(SETTINGS_I18N, "utf8");
+    const preloadSource = fs.readFileSync(PRELOAD_SETTINGS, "utf8");
+    assert.ok(fs.existsSync(SETTINGS_TAB_ACTIVITY), "settings-tab-activity.js should exist");
+    const activitySource = fs.readFileSync(SETTINGS_TAB_ACTIVITY, "utf8");
+
+    assert.ok(html.includes('<script src="settings-tab-activity.js"></script>'));
+    assert.ok(html.indexOf('settings-tab-activity.js') < html.indexOf('settings-renderer.js'));
+    assert.ok(rendererSource.includes('{ id: "activity"'));
+    assert.ok(rendererSource.includes("globalThis.ClawdSettingsTabActivity.init(core)"));
+    assert.ok(activitySource.includes('core.tabs["activity"]'));
+    assert.ok(activitySource.includes('requireSettingsApi("getActivitySnapshot")'));
+    assert.ok(activitySource.includes('requireSettingsApi("focusSession")'));
+    assert.ok(activitySource.includes('requireSettingsApi("hideSession")'));
+    assert.ok(activitySource.includes('requireSettingsApi("ackCompletion")'));
+    assert.ok(preloadSource.includes('ipcRenderer.invoke("settings:get-activity-snapshot")'));
+    assert.ok(preloadSource.includes('ipcRenderer.send("dashboard:focus-session"'));
+    assert.ok(preloadSource.includes('ipcRenderer.invoke("dashboard:hide-session"'));
+    assert.ok(preloadSource.includes('ipcRenderer.invoke("session:ack-completion"'));
+    assert.ok(css.includes(".activity-summary-grid"));
+    assert.ok(css.includes(".activity-session-card"));
+    for (const key of [
+      "sidebarActivity",
+      "activityTitle",
+      "activitySubtitle",
+      "activityRefresh",
+      "activityCopySummary",
+      "activityOpenDashboard",
+      "activityFocusSession",
+      "activityHideSession",
+      "activityMarkRead",
+      "activitySearchPlaceholder",
+      "activityFilterAgent",
+      "activityFilterStatus",
+      "activityFilterGrouped",
+      "activityDetailsTitle",
+      "activityDetailsClose",
+      "activityDetailsTimeline",
+      "activityDetailsPending",
+      "activityDetailsNoPending",
+      "activityDetailsOpenHint",
+      "activityUpdatedAt",
+      "activityCreatedAt",
+      "activitySummarySessions",
+      "activitySummaryPending",
+      "activitySessionsSection",
+      "activityPendingSection",
+      "activitySummaryCopied",
+      "activitySessionFocused",
+      "activitySessionHidden",
+      "activityCompletionAcked",
+    ]) {
+      const matches = i18nSource.match(new RegExp(`\\b${key}:`, "g"));
+      assert.ok(matches && matches.length >= 5, `${key} should appear in all 5 language tables`);
+    }
+  });
+
+  it("renders Activity summary, recent sessions, pending approvals, refresh, dashboard, and copy actions", async () => {
+    const harness = loadActivityTabForTest();
+    for (let i = 0; i < 4; i++) await Promise.resolve();
+
+    assert.strictEqual(harness.content.querySelector("h1").textContent, "Activity");
+    const summaryLabels = harness.content.querySelectorAll(".activity-summary-label")
+      .map((node) => node.textContent);
+    const summaryValues = harness.content.querySelectorAll(".activity-summary-value")
+      .map((node) => node.textContent);
+    const cardTitles = harness.content.querySelectorAll(".activity-card-title")
+      .map((node) => node.textContent);
+    const metaValues = harness.content.querySelectorAll(".activity-meta-value")
+      .map((node) => node.textContent);
+    assert.ok(summaryLabels.includes("Sessions"));
+    assert.ok(summaryLabels.includes("Pending approvals"));
+    assert.ok(summaryLabels.includes("Unread completions"));
+    assert.deepStrictEqual(summaryValues, ["2", "1", "1", "1"]);
+    assert.ok(cardTitles.includes("Run tests"));
+    assert.ok(cardTitles.includes("Fix bug"));
+    assert.ok(cardTitles.includes("shell_command"));
+    assert.strictEqual(metaValues.includes("secret-token"), false);
+
+    const buttons = harness.content.querySelectorAll("button");
+    buttons.find((button) => button.textContent === "Refresh").dispatchEvent({ type: "click" });
+    buttons.find((button) => button.textContent === "Open dashboard").dispatchEvent({ type: "click" });
+    buttons.find((button) => button.textContent === "Copy summary").dispatchEvent({ type: "click" });
+    for (let i = 0; i < 6; i++) await Promise.resolve();
+
+    assert.strictEqual(
+      harness.calls.filter((call) => call.name === "settingsAPI.getActivitySnapshot").length,
+      2
+    );
+    assert.ok(harness.calls.some((call) => call.name === "settingsAPI.openDashboard"));
+    const clipboardCall = harness.calls.find((call) => call.name === "clipboard.writeText");
+    assert.ok(clipboardCall, "copy should write a text summary");
+    assert.ok(clipboardCall.text.includes("Clawd Activity Summary"));
+    assert.ok(clipboardCall.text.includes("Sessions: 2 total, 1 running, 1 done, 0 interrupted"));
+    assert.ok(clipboardCall.text.includes("Pending approvals: 1 actionable, 2 total"));
+    assert.ok(clipboardCall.text.includes("Run tests"));
+    assert.ok(harness.toasts.some((toast) => toast.message === "Activity summary copied."));
+  });
+
+  it("lets Activity session cards focus, mark read, and hide sessions", async () => {
+    const harness = loadActivityTabForTest();
+    for (let i = 0; i < 4; i++) await Promise.resolve();
+
+    const buttons = harness.content.querySelectorAll("button");
+    buttons.find((button) => button.textContent === "Focus").dispatchEvent({ type: "click" });
+    buttons.find((button) => button.textContent === "Mark read").dispatchEvent({ type: "click" });
+    buttons.find((button) => button.textContent === "Hide").dispatchEvent({ type: "click" });
+    for (let i = 0; i < 8; i++) await Promise.resolve();
+
+    assert.ok(harness.calls.some((call) =>
+      call.name === "settingsAPI.focusSession" && call.sessionId === "s-running"
+    ));
+    assert.ok(harness.calls.some((call) =>
+      call.name === "settingsAPI.ackCompletion" && call.sessionId === "s-done"
+    ));
+    assert.ok(harness.calls.some((call) =>
+      call.name === "settingsAPI.hideSession" && call.sessionId === "s-running"
+    ));
+    assert.ok(harness.toasts.some((toast) => toast.message === "Session focused."));
+    assert.ok(harness.toasts.some((toast) => toast.message === "Completion marked read."));
+    assert.ok(harness.toasts.some((toast) => toast.message === "Session hidden."));
+  });
+
+  it("filters Activity by search, agent, status, and can group by agent", async () => {
+    const harness = loadActivityTabForTest({
+      activitySnapshot: {
+        status: "ok",
+        generatedAt: 1500,
+        sessions: {
+          summary: {
+            total: 3,
+            running: 1,
+            done: 1,
+            interrupted: 1,
+            idle: 0,
+            headless: 0,
+            requiresCompletionAck: 1,
+          },
+          entries: [
+            {
+              id: "s-running",
+              agentId: "codex",
+              displayTitle: "Run tests",
+              state: "working",
+              badge: "running",
+              canFocus: true,
+              cwd: "D:\\repo",
+              updatedAt: 1000,
+              lastEvent: { rawEvent: "PreToolUse", at: 1000 },
+            },
+            {
+              id: "s-done",
+              agentId: "claude-code",
+              displayTitle: "Fix bug",
+              state: "idle",
+              badge: "done",
+              cwd: "D:\\repo",
+              updatedAt: 900,
+              requiresCompletionAck: true,
+              lastEvent: { rawEvent: "Stop", at: 900 },
+            },
+            {
+              id: "s-interrupted",
+              agentId: "qwen-code",
+              displayTitle: "Deploy remote",
+              state: "idle",
+              badge: "interrupted",
+              cwd: "D:\\ops",
+              updatedAt: 800,
+              lastEvent: { rawEvent: "ApiError", at: 800 },
+            },
+          ],
+        },
+        pendingPermissions: {
+          summary: {
+            total: 2,
+            actionable: 2,
+            passive: 0,
+            hardwareBuddyTest: 0,
+            elicitation: 0,
+          },
+          entries: [
+            {
+              sessionId: "s-running",
+              agentId: "codex",
+              toolName: "shell_command",
+              createdAt: 1200,
+              kind: "actionable",
+            },
+            {
+              sessionId: "s-interrupted",
+              agentId: "qwen-code",
+              toolName: "edit_file",
+              createdAt: 1100,
+              kind: "actionable",
+            },
+          ],
+        },
+      },
+    });
+    for (let i = 0; i < 4; i++) await Promise.resolve();
+
+    const cardTitles = () => harness.content.querySelectorAll(".activity-card-title")
+      .map((node) => node.textContent);
+    const search = harness.content.querySelector(".activity-filter-search");
+    const agentSelect = harness.content.querySelector(".activity-filter-agent-select");
+    const statusSelect = harness.content.querySelector(".activity-filter-status-select");
+    const groupToggle = harness.content.querySelector(".activity-filter-group-checkbox");
+    assert.ok(search, "Activity search input should render");
+    assert.ok(agentSelect, "Activity agent filter should render");
+    assert.ok(statusSelect, "Activity status filter should render");
+    assert.ok(groupToggle, "Activity group toggle should render");
+
+    search.value = "fix";
+    search.dispatchEvent({ type: "input" });
+    assert.deepStrictEqual(cardTitles(), ["Fix bug"]);
+
+    search.value = "";
+    search.dispatchEvent({ type: "input" });
+    agentSelect.value = "codex";
+    agentSelect.dispatchEvent({ type: "change" });
+    assert.deepStrictEqual(cardTitles(), ["Run tests", "shell_command"]);
+
+    statusSelect.value = "pending";
+    statusSelect.dispatchEvent({ type: "change" });
+    assert.deepStrictEqual(cardTitles(), ["shell_command"]);
+
+    agentSelect.value = "";
+    agentSelect.dispatchEvent({ type: "change" });
+    statusSelect.value = "idle";
+    statusSelect.dispatchEvent({ type: "change" });
+    assert.deepStrictEqual(cardTitles(), []);
+
+    agentSelect.value = "";
+    agentSelect.dispatchEvent({ type: "change" });
+    statusSelect.value = "all";
+    statusSelect.dispatchEvent({ type: "change" });
+    groupToggle.checked = true;
+    groupToggle.dispatchEvent({ type: "change" });
+    assert.deepStrictEqual(
+      harness.content.querySelectorAll(".activity-group-title").map((node) => node.textContent),
+      ["codex", "claude-code", "qwen-code", "codex", "qwen-code"]
+    );
+  });
+
+  it("opens Activity session details with related approvals and closes them", async () => {
+    const harness = loadActivityTabForTest();
+    for (let i = 0; i < 4; i++) await Promise.resolve();
+
+    const runningCard = harness.content.querySelectorAll(".activity-session-card")
+      .find((card) => card.querySelector(".activity-card-title").textContent === "Run tests");
+    assert.ok(runningCard, "running session card should render");
+    assert.strictEqual(runningCard.getAttribute("role"), "button");
+    assert.strictEqual(runningCard.getAttribute("aria-label"), "Open details: Run tests");
+
+    runningCard.dispatchEvent({ type: "click" });
+
+    const details = harness.content.querySelector(".activity-details-panel");
+    assert.ok(details, "session details should render after clicking a card");
+    assert.strictEqual(details.querySelector(".activity-details-heading").textContent, "Session details");
+    assert.strictEqual(details.querySelector(".activity-details-title").textContent, "Run tests");
+    const detailMeta = details.querySelectorAll(".activity-meta-value").map((node) => node.textContent);
+    assert.ok(detailMeta.includes("codex"));
+    assert.ok(detailMeta.includes("D:\\repo"));
+    assert.ok(detailMeta.includes("PreToolUse"));
+    assert.ok(detailMeta.includes("shell_command"));
+    assert.strictEqual(detailMeta.includes("secret-token"), false);
+
+    details.querySelectorAll("button").find((button) => button.textContent === "Focus")
+      .dispatchEvent({ type: "click" });
+    for (let i = 0; i < 6; i++) await Promise.resolve();
+    assert.ok(harness.calls.some((call) =>
+      call.name === "settingsAPI.focusSession" && call.sessionId === "s-running"
+    ));
+
+    details.querySelectorAll("button").find((button) => button.textContent === "Close details")
+      .dispatchEvent({ type: "click" });
+    assert.strictEqual(harness.content.querySelector(".activity-details-panel"), null);
+  });
+
+  it("registers the Tools tab and keeps it browser-script friendly", () => {
+    const html = fs.readFileSync(SETTINGS_HTML, "utf8");
+    const rendererSource = fs.readFileSync(SETTINGS_RENDERER, "utf8");
+    const css = fs.readFileSync(SETTINGS_CSS, "utf8");
+    const i18nSource = fs.readFileSync(SETTINGS_I18N, "utf8");
+    const preloadSource = fs.readFileSync(PRELOAD_SETTINGS, "utf8");
+    assert.ok(fs.existsSync(SETTINGS_TAB_TOOLS), "settings-tab-tools.js should exist");
+    const toolsSource = fs.readFileSync(SETTINGS_TAB_TOOLS, "utf8");
+
+    assert.ok(html.includes('<script src="settings-tab-tools.js"></script>'));
+    assert.ok(html.indexOf('settings-tab-tools.js') < html.indexOf('settings-renderer.js'));
+    assert.ok(rendererSource.includes('{ id: "tools"'));
+    assert.ok(rendererSource.includes("globalThis.ClawdSettingsTabTools.init(core)"));
+    assert.ok(toolsSource.includes('core.tabs["tools"]'));
+    assert.ok(toolsSource.includes("ClawdSettingsDoctorModal.open"));
+    assert.ok(toolsSource.includes("root.doctor.getReport"));
+    assert.ok(toolsSource.includes("root.doctor.openClawdLog"));
+    assert.ok(toolsSource.includes('requireSettingsApi("exportSettings")'));
+    assert.ok(toolsSource.includes('requireSettingsApi("openUserDataDir")'));
+    assert.ok(toolsSource.includes('requireSettingsApi("clearThemeCache")'));
+    assert.ok(toolsSource.includes('root.settingsAPI.command("cleanupIntegrations"'));
+    assert.ok(preloadSource.includes('ipcRenderer.invoke("settings:export-settings")'));
+    assert.ok(preloadSource.includes('ipcRenderer.invoke("settings:open-user-data-dir")'));
+    assert.ok(preloadSource.includes('ipcRenderer.invoke("settings:clear-theme-cache")'));
+    assert.ok(css.includes(".tools-action-grid"));
+    assert.ok(css.includes(".tools-action-card"));
+    for (const key of [
+      "sidebarTools",
+      "toolsTitle",
+      "toolsSubtitle",
+      "toolsDoctorSection",
+      "toolsMaintenanceSection",
+      "toolsRunDoctor",
+      "toolsCopyDiagnostics",
+      "toolsOpenDebugLog",
+      "toolsExportSettings",
+      "toolsOpenUserData",
+      "toolsClearThemeCache",
+      "toolsRemoveIntegrations",
+      "toolsActionUnavailable",
+      "toolsDiagnosticsCopied",
+    ]) {
+      const matches = i18nSource.match(new RegExp(`\\b${key}:`, "g"));
+      assert.ok(matches && matches.length >= 5, `${key} should appear in all 5 language tables`);
+    }
+  });
+
+  it("renders Tools actions that open Doctor, copy diagnostics, and open the debug log", async () => {
+    const harness = loadToolsTabForTest();
+
+    assert.strictEqual(harness.content.querySelector("h1").textContent, "Tools");
+    const buttons = harness.content.querySelectorAll("button");
+    const runDoctor = buttons.find((button) => button.textContent === "Run Doctor");
+    const copyDiagnostics = buttons.find((button) => button.textContent === "Copy diagnostic report");
+    const openLog = buttons.find((button) => button.textContent === "Open debug log");
+    assert.ok(runDoctor, "Run Doctor button should render");
+    assert.ok(copyDiagnostics, "Copy diagnostic report button should render");
+    assert.ok(openLog, "Open debug log button should render");
+
+    runDoctor.dispatchEvent({ type: "click" });
+    await Promise.resolve();
+    copyDiagnostics.dispatchEvent({ type: "click" });
+    await Promise.resolve();
+    await Promise.resolve();
+    openLog.dispatchEvent({ type: "click" });
+    for (let i = 0; i < 6; i++) await Promise.resolve();
+
+    assert.strictEqual(harness.calls[0].name, "doctorModal.open");
+    assert.ok(harness.calls.some((call) => call.name === "doctor.getReport"));
+    assert.ok(harness.calls.some((call) => call.name === "doctor.openClawdLog"));
+    const clipboardCall = harness.calls.find((call) => call.name === "clipboard.writeText");
+    assert.ok(clipboardCall, "diagnostics action should write to clipboard");
+    assert.strictEqual(clipboardCall.text, "local diagnostic report");
+    assert.deepStrictEqual(new Set(harness.toasts.map((toast) => toast.message)), new Set([
+      "Doctor opened.",
+      "Diagnostic report copied.",
+      "Debug log opened",
+    ]));
+  });
+
+  it("renders Tools maintenance actions for exporting settings, opening data, clearing cache, and cleanup", async () => {
+    const confirmMessages = [];
+    const harness = loadToolsTabForTest({
+      confirm: (message) => {
+        confirmMessages.push(message);
+        return true;
+      },
+    });
+    const buttons = harness.content.querySelectorAll("button");
+    const exportSettings = buttons.find((button) => button.textContent === "Export settings");
+    const openData = buttons.find((button) => button.textContent === "Open app data folder");
+    const clearCache = buttons.find((button) => button.textContent === "Clear theme cache");
+    const removeIntegrations = buttons.find((button) => button.textContent === "Remove agent integrations");
+    assert.ok(exportSettings, "Export settings button should render");
+    assert.ok(openData, "Open app data folder button should render");
+    assert.ok(clearCache, "Clear theme cache button should render");
+    assert.ok(removeIntegrations, "Remove agent integrations button should render");
+
+    exportSettings.dispatchEvent({ type: "click" });
+    openData.dispatchEvent({ type: "click" });
+    clearCache.dispatchEvent({ type: "click" });
+    removeIntegrations.dispatchEvent({ type: "click" });
+    for (let i = 0; i < 8; i++) await Promise.resolve();
+
+    assert.deepStrictEqual(confirmMessages, ["Clear theme cache?", "Remove integrations?"]);
+    assert.ok(harness.calls.some((call) => call.name === "settingsAPI.exportSettings"));
+    assert.ok(harness.calls.some((call) => call.name === "settingsAPI.openUserDataDir"));
+    assert.ok(harness.calls.some((call) => call.name === "settingsAPI.clearThemeCache"));
+    assert.ok(harness.calls.some((call) => call.name === "settingsAPI.command" && call.action === "cleanupIntegrations"));
+    assert.deepStrictEqual(new Set(harness.toasts.map((toast) => toast.message)), new Set([
+      "Settings exported.",
+      "App data folder opened.",
+      "Theme cache cleared.",
+      "Removed 3 item(s) from 2 integration(s). Failed: 0.",
+    ]));
+  });
+
+  it("does not clear cache or remove integrations when Tools confirmation is cancelled", async () => {
+    const harness = loadToolsTabForTest({ confirm: () => false });
+    const buttons = harness.content.querySelectorAll("button");
+    buttons.find((button) => button.textContent === "Clear theme cache").dispatchEvent({ type: "click" });
+    buttons.find((button) => button.textContent === "Remove agent integrations").dispatchEvent({ type: "click" });
+    for (let i = 0; i < 4; i++) await Promise.resolve();
+
+    assert.strictEqual(harness.calls.some((call) => call.name === "settingsAPI.clearThemeCache"), false);
+    assert.strictEqual(harness.calls.some((call) => call.name === "settingsAPI.command"), false);
   });
 
   it("uses browser globals instead of CommonJS in settings renderer modules", () => {

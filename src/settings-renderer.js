@@ -15,6 +15,8 @@ const SIDEBAR_TABS = [
   { id: "telegram-approval", icon: "\u2708", labelKey: "sidebarTelegramApproval", available: true },
   { id: "remote-ssh", icon: "\u{1F50C}", labelKey: "sidebarRemoteSsh", available: true },
   { id: "mobile", icon: "\u{1F4F1}", labelKey: "sidebarMobile", available: true },
+  { id: "activity", icon: "\u{1F4CA}", labelKey: "sidebarActivity", available: true },
+  { id: "tools", icon: "\u{1F6E0}", labelKey: "sidebarTools", available: true },
   { id: "about", icon: "\u2139", labelKey: "sidebarAbout", available: true },
 ];
 
@@ -84,6 +86,8 @@ globalThis.ClawdSettingsTabFlowGuard.init(core);
 if (globalThis.ClawdSettingsTabPomodoro) globalThis.ClawdSettingsTabPomodoro.init(core);
 if (globalThis.ClawdSettingsTabVirtualPet) globalThis.ClawdSettingsTabVirtualPet.init(core);
 if (globalThis.ClawdSettingsTabTelegramApproval) globalThis.ClawdSettingsTabTelegramApproval.init(core);
+if (globalThis.ClawdSettingsTabActivity) globalThis.ClawdSettingsTabActivity.init(core);
+globalThis.ClawdSettingsTabTools.init(core);
 globalThis.ClawdSettingsTabAbout.init(core);
 if (globalThis.ClawdSettingsTabRemoteSsh) globalThis.ClawdSettingsTabRemoteSsh.init(core);
 if (globalThis.ClawdSettingsTabMobile) globalThis.ClawdSettingsTabMobile.init(core);

@@ -2,7 +2,9 @@
 
 const defaultFs = require("fs");
 const defaultPath = require("path");
+const settingsActivityMain = require("./settings-activity-main");
 const settingsThemeImporter = require("./settings-theme-importer");
+const settingsToolsMain = require("./settings-tools-main");
 const themeRegistry = require("./theme-registry");
 
 const SOUND_OVERRIDE_ASSET_EXTS = new Set([".mp3", ".wav", ".ogg", ".m4a", ".aac", ".flac"]);
@@ -138,6 +140,8 @@ function registerSettingsIpc(options = {}) {
     code: "quick_commands_unavailable",
     message: "Quick Commands are unavailable",
   }));
+  const getSessionSnapshot = options.getSessionSnapshot || (() => ({ sessions: [], orderedIds: [] }));
+  const getPendingPermissions = options.getPendingPermissions || (() => []);
   const now = options.now || (() => Date.now());
   const aboutHeroSvgPath = options.aboutHeroSvgPath
     || path.join(__dirname, "..", "assets", "svg", "clawd-about-hero.svg");
@@ -193,6 +197,34 @@ function registerSettingsIpc(options = {}) {
     }
     return settingsController.applyCommand(payload.action, payload.payload);
   });
+
+  handle("settings:get-activity-snapshot", () => settingsActivityMain.buildSettingsActivitySnapshot({
+    getSessionSnapshot,
+    getPendingPermissions,
+    now,
+  }));
+
+  handle("settings:export-settings", (event) => settingsToolsMain.exportSettingsSnapshot({
+    app,
+    dialog,
+    fs,
+    path,
+    settingsController,
+    parent: getDialogParent(event),
+    now,
+  }));
+
+  handle("settings:open-user-data-dir", () => settingsToolsMain.openUserDataDir({
+    app,
+    fs,
+    shell,
+  }));
+
+  handle("settings:clear-theme-cache", () => settingsToolsMain.clearThemeCache({
+    app,
+    fs,
+    path,
+  }));
 
   handle("settings:pick-sound-file", async (event, payload) => {
     if (!payload || typeof payload !== "object") {
