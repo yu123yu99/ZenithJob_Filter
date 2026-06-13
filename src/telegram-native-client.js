@@ -119,12 +119,25 @@ class TelegramNativeClient {
     if (response && response.ok === true) {
       return response.result;
     }
-    throw new TelegramApiError({
+    const apiErr = new TelegramApiError({
       status: response && response.status,
       code: response && response.error_code,
       description: response && response.description,
       parameters: response && response.parameters,
     });
+
+    if (method !== "getWebhookInfo" && (apiErr.status === 409 || apiErr.code === 409)) {
+      try {
+        const webhookInfo = await this._call("getWebhookInfo", {}, { signal });
+        if (webhookInfo && webhookInfo.url) {
+          apiErr.description = (apiErr.description || "") + " (Webhook active: " + webhookInfo.url + ")";
+        }
+      } catch (webhookErr) {
+        // Ignore failure in getWebhookInfo probe
+      }
+    }
+
+    throw apiErr;
   }
 
   getMe(opts) {

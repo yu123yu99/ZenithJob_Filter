@@ -365,3 +365,73 @@ test("60s timeout scenario: long poll returns empty batch (no tap)", async () =>
   assert.equal(client.offset, 0, "empty batch does not change offset");
   assert.equal(server.calls[0].payload.timeout, 60);
 });
+
+test("getUpdates 409 Conflict: webhook info probe returns active url", async () => {
+  const { client, server } = makeClient();
+  // Enqueue 409 Conflict for getUpdates, then enqueue active webhook info
+  server.enqueueError("getUpdates", {
+    status: 409,
+    description: "Conflict: terminated by other getUpdates request",
+  });
+  server.enqueueOk("getWebhookInfo", { url: "https://mybot.com/webhook" });
+
+  const err = await client.getUpdates().catch((e) => e);
+  assert.ok(err instanceof TelegramApiError);
+  assert.equal(classifyError(err), ERROR_CLASSES.WEBHOOK_CONFLICT);
+  assert.match(err.description, /Webhook active: https:\/\/mybot\.com\/webhook/);
+  assert.equal(server.calls.length, 2);
+  assert.equal(server.calls[0].method, "getUpdates");
+  assert.equal(server.calls[1].method, "getWebhookInfo");
+});
+
+test("getUpdates 409 Conflict: webhook info probe returns empty url (poller conflict)", async () => {
+  const { client, server } = makeClient();
+  // Enqueue 409 Conflict for getUpdates, then enqueue inactive webhook info
+  server.enqueueError("getUpdates", {
+    status: 409,
+    description: "Conflict: terminated by other getUpdates request",
+  });
+  server.enqueueOk("getWebhookInfo", { url: "" });
+
+  const err = await client.getUpdates().catch((e) => e);
+  assert.ok(err instanceof TelegramApiError);
+  assert.equal(classifyError(err), ERROR_CLASSES.CONFLICT);
+  assert.doesNotMatch(err.description, /Webhook active/);
+  assert.equal(server.calls.length, 2);
+  assert.equal(server.calls[0].method, "getUpdates");
+  assert.equal(server.calls[1].method, "getWebhookInfo");
+});
+
+test("getUpdates 409 Conflict: webhook info probe throws error", async () => {
+  const { client, server } = makeClient();
+  // Enqueue 409 Conflict for getUpdates, then enqueue error for getWebhookInfo
+  server.enqueueError("getUpdates", {
+    status: 409,
+    description: "Conflict: terminated by other getUpdates request",
+  });
+  server.enqueueError("getWebhookInfo", { status: 500, description: "Internal error" });
+
+  const err = await client.getUpdates().catch((e) => e);
+  assert.ok(err instanceof TelegramApiError);
+  assert.equal(classifyError(err), ERROR_CLASSES.CONFLICT);
+  assert.doesNotMatch(err.description, /Webhook active/);
+  assert.equal(server.calls.length, 2);
+  assert.equal(server.calls[0].method, "getUpdates");
+  assert.equal(server.calls[1].method, "getWebhookInfo");
+});
+
+test("getWebhookInfo 409 Conflict: does not recurse and throws immediately", async () => {
+  const { client, server } = makeClient();
+  // Enqueue 409 Conflict for getWebhookInfo, should not trigger sub-calls
+  server.enqueueError("getWebhookInfo", {
+    status: 409,
+    description: "Conflict: some conflict",
+  });
+
+  const err = await client._call("getWebhookInfo").catch((e) => e);
+  assert.ok(err instanceof TelegramApiError);
+  assert.equal(classifyError(err), ERROR_CLASSES.CONFLICT);
+  assert.equal(server.calls.length, 1);
+  assert.equal(server.calls[0].method, "getWebhookInfo");
+});
+
