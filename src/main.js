@@ -30,15 +30,6 @@ const { launchClaudeSession } = require("./launch-claude");
 const { dialog: electronDialog } = require("electron");
 const initPermission = require("./permission");
 const { registerPermissionIpc } = initPermission;
-const { createTelegramApprovalSidecar } = require("./telegram-approval-sidecar");
-const telegramApprovalSettings = require("./telegram-approval-settings");
-const {
-  buildTelegramApprovalStatus,
-  isNativeTelegramApprovalSelected,
-  buildTelegramStatusDiagnostic,
-  formatTelegramStatusDiagnostic,
-} = require("./telegram-approval-runtime-status");
-const { createTelegramMigrationController } = require("./telegram-migration-controller");
 const initUpdateBubble = require("./update-bubble");
 const { registerUpdateBubbleIpc } = initUpdateBubble;
 const createSettingsAnimationOverridesMain = require("./settings-animation-overrides-main");
@@ -194,15 +185,7 @@ let themeRuntime = null;
 let agentRuntime = null;
 let floatingWindowRuntime = null;
 let codexPetMain = null;
-let telegramApprovalSidecar = null;
-let telegramApprovalSyncPromise = Promise.resolve();
-let telegramApprovalConfigSignature = "";
-let telegramApprovalTokenRevision = 0;
-let _telegramMigrationController = null;
-let telegramNativeRunner = null;
-let telegramCompanion = null;
-let telegramDirectSend = null;
-let suppressTelegramApprovalSidecarSync = 0;
+let telegramManager = null;
 let hardwareBuddyAdapter = null;
 let hardwareBuddyStatus = null;
 let hardwareBuddyTestApprovalPromise = null;
@@ -246,15 +229,15 @@ const _settingsController = createSettingsController({
       _state && typeof _state.getActiveSessionAliasKeys === "function"
         ? _state.getActiveSessionAliasKeys()
         : new Set(),
-    writeTelegramApprovalToken: (token) => writeTelegramApprovalToken(token),
-    getTelegramApprovalStatus: () => getTelegramApprovalStatus(),
-    getTelegramApprovalTokenInfo: () => getTelegramApprovalTokenInfo(),
-    sendTelegramApprovalTest: () => sendTelegramApprovalTest(),
-    deleteTelegramApprovalTokenFile: () => deleteTelegramApprovalTokenFile(),
+    writeTelegramApprovalToken: (token) => telegramManager ? telegramManager.writeTelegramApprovalToken(token) : { status: "error", message: "Telegram Manager not initialized" },
+    getTelegramApprovalStatus: () => telegramManager ? telegramManager.getTelegramApprovalStatus() : { configured: false },
+    getTelegramApprovalTokenInfo: () => telegramManager ? telegramManager.getTelegramApprovalTokenInfo() : { configured: false, masked: "" },
+    sendTelegramApprovalTest: () => telegramManager ? telegramManager.sendTelegramApprovalTest() : Promise.resolve({ status: "error", message: "Telegram Manager not initialized" }),
+    deleteTelegramApprovalTokenFile: () => telegramManager ? telegramManager.deleteTelegramApprovalTokenFile() : Promise.resolve({ status: "error", message: "Telegram Manager not initialized" }),
     // Lazy getter so settings-actions can use the controller even though it's
     // instantiated below (forward-reference).
     get telegramMigration() {
-      return _telegramMigrationController;
+      return telegramManager ? telegramManager.getTelegramMigrationController() : null;
     },
     // Theme runtime is wired after theme-loader.init(); keep these closures
     // lazy so settings actions never capture a pre-init runtime reference.
@@ -1097,7 +1080,7 @@ const _permCtx = {
   reportShortcutFailure: (actionId, reason) => shortcutRuntime.reportFailure(actionId, reason),
   clearShortcutFailure: (actionId) => shortcutRuntime.clearFailure(actionId),
   repositionUpdateBubble: () => repositionUpdateBubble(),
-  getTelegramApprovalClient: () => getTelegramApprovalClient(),
+  getTelegramApprovalClient: () => telegramManager ? telegramManager.getTelegramApprovalClient() : null,
   onPermissionsChanged: () => {
     if (hardwareBuddyAdapter) hardwareBuddyAdapter.notifyPermissionsChanged();
   },
@@ -1244,8 +1227,8 @@ const _stateCtx = {
     if (hardwareBuddyAdapter) hardwareBuddyAdapter.notifyStateChanged();
     // R1a: best-effort completion notifications. Must never throw or block the
     // broadcast — the companion computes synchronously and fires sends async.
-    if (telegramCompanion) {
-      try { telegramCompanion.onSnapshot(snapshot); } catch {}
+    if (telegramManager) {
+      telegramManager.onSnapshot(snapshot);
     }
     if (_lanWss) { try { _lanWss.onSnapshot(); } catch {} }
   },
@@ -3561,15 +3544,53 @@ if (!gotTheLock) {
     updateDebugLog = path.join(app.getPath("userData"), "update-debug.log");
     sessionDebugLog = path.join(app.getPath("userData"), "session-debug.log");
     focusDebugLog = path.join(app.getPath("userData"), "focus-debug.log");
-    initTelegramMigrationController().catch((err) => {
+
+    const initTelegramManager = require("./telegram-manager");
+    telegramManager = initTelegramManager({
+      app,
+      BrowserWindow,
+      shell,
+      fs,
+      path,
+      clipboard,
+      net,
+      ipcMain,
+      _settingsController,
+      getHookServerPort,
+      pendingPermissions,
+      focusDashboardSession: (sid, opts) => focusDashboardSession(sid, opts),
+      resolvePermissionEntry: (...args) => resolvePermissionEntry(...args),
+      addPendingPermission: (...args) => addPendingPermission(...args),
+      removePendingPermission: (...args) => removePendingPermission(...args),
+      permLog: (...args) => permLog(...args),
+      _state,
+      lang,
+      translate: (key) => translate(key),
+      playSound: (name) => playSound(name),
+      sessionLog: (msg) => sessionLog(msg),
+    });
+
+    telegramManager.initTelegramMigrationController().catch((err) => {
       console.warn("Clawd: migration controller init failed:", err && err.message);
     });
     createWindow();
 
     // ── 初始化番茄工作法与活动监控 ──
-    const pomodoroPrefs = _settingsController.get("pomodoro") || {};
-    pomodoroTimer.init(_stateCtx, pomodoroPrefs);
-    pomodoroActivityMonitor.init(_stateCtx, pomodoroTimer, pomodoroPrefs);
+    const initPomodoroManager = require("./pomodoro-manager");
+    initPomodoroManager({
+      ipcMain,
+      pomodoroTimer,
+      pomodoroActivityMonitor,
+      _stateCtx,
+      _settingsController,
+      translate: (key) => translate(key),
+      playSound: (name) => playSound(name),
+      flashTaskbar: () => flashTaskbar(),
+      virtualPet,
+      updateSession: (...args) => updateSession(...args),
+      sendToRenderer: (...args) => sendToRenderer(...args),
+      sessions,
+    });
 
     petRuntime = createPetRuntime({
       virtualPet,
@@ -3586,236 +3607,6 @@ if (!gotTheLock) {
       log: (message) => focusLog(message),
     });
     petRuntime.start();
-
-    // 状态与 tick 广播
-    const broadcastPomodoroStatus = () => {
-      const status = pomodoroTimer.getStatus();
-      for (const bw of BrowserWindow.getAllWindows()) {
-        if (!bw.isDestroyed() && bw.webContents && !bw.webContents.isDestroyed()) {
-          bw.webContents.send("pomodoro-status", status);
-        }
-      }
-    };
-
-    pomodoroTimer.on("state-change", (state) => {
-      broadcastPomodoroStatus();
-
-      const currentPomodoroPrefs = _settingsController.get("pomodoro") || {};
-      if (currentPomodoroPrefs.enabled) {
-        virtualPet.setPomodoroState(state);
-        if (state === "focus") {
-          updateSession("pomodoro", "working", "PreToolUse", {
-            agentId: "pomodoro",
-            sessionTitle: translate("pomodoroSessionTitleFocus") || "专注中",
-            preserveState: false,
-          });
-        } else if (state === "shortBreak" || state === "longBreak") {
-          const title = state === "shortBreak"
-            ? (translate("pomodoroSessionTitleShortBreak") || "短休息")
-            : (translate("pomodoroSessionTitleLongBreak") || "长休息");
-          updateSession("pomodoro", "juggling", "PostToolUse", {
-            agentId: "pomodoro",
-            sessionTitle: title,
-            preserveState: false,
-          });
-
-          const prefs = _settingsController.getSnapshot();
-          if (prefs && prefs.virtualPetEnabled) {
-            const lines = translate("petPomodoroBreakSpeech") || "呼，专注结束了！快休息一下，陪我玩玩吧~|辛苦了，喝杯水，摸摸我的头放松下？|休息时间到！我们一起发个呆吧。";
-            const lineArr = lines.split("|").filter(Boolean);
-            const line = lineArr[Math.floor(Math.random() * lineArr.length)];
-            sendToRenderer("show-speech", { text: line, action: "attention" });
-          }
-        } else if (state === "paused") {
-          updateSession("pomodoro", "idle", "stale-cleanup", {
-            agentId: "pomodoro",
-            preserveState: false,
-          });
-        } else if (state === "idle") {
-          updateSession("pomodoro", "idle", "SessionEnd", {
-            agentId: "pomodoro",
-          });
-        }
-      }
-    });
-
-    pomodoroTimer.on("tick", (remainingSeconds) => {
-      for (const bw of BrowserWindow.getAllWindows()) {
-        if (!bw.isDestroyed() && bw.webContents && !bw.webContents.isDestroyed()) {
-          bw.webContents.send("pomodoro-tick", remainingSeconds);
-        }
-      }
-    });
-
-    pomodoroTimer.on("count-change", (count) => {
-      for (const bw of BrowserWindow.getAllWindows()) {
-        if (!bw.isDestroyed() && bw.webContents && !bw.webContents.isDestroyed()) {
-          bw.webContents.send("pomodoro-count", count);
-        }
-      }
-    });
-
-    pomodoroTimer.on("period-complete", (completedState) => {
-      const currentPomodoroPrefs = _settingsController.get("pomodoro") || {};
-      if (currentPomodoroPrefs.enabled) {
-        if (completedState === "focus") {
-          playSound("complete");
-          if (typeof flashTaskbar === "function") {
-            flashTaskbar();
-          }
-          // 特殊庆祝状态
-          updateSession("pomodoro", "attention", "Stop", {
-            agentId: "pomodoro",
-            preserveState: false,
-          });
-
-          const prefs = _settingsController.getSnapshot();
-          if (prefs && prefs.virtualPetEnabled) {
-            const config = prefs.virtualPetConfig || {};
-            const offset = typeof config.pomodoroFocusFatigueOffset === "number" ? config.pomodoroFocusFatigueOffset : 20.0;
-            virtualPet.addFatigue(offset);
-          }
-
-          // 累加今日番茄数
-          const today = (() => {
-            const d = new Date();
-            const year = d.getFullYear();
-            const month = String(d.getMonth() + 1).padStart(2, "0");
-            const day = String(d.getDate()).padStart(2, "0");
-            return `${year}-${month}-${day}`;
-          })();
-          const currentPomoHistory = { ...(_settingsController.get("pomodoroHistory") || {}) };
-          currentPomoHistory[today] = (currentPomoHistory[today] || 0) + 1;
-          _settingsController.applyUpdate("pomodoroHistory", currentPomoHistory);
-
-          if (currentPomoHistory[today] === 4) {
-            const mailbox = [...(_settingsController.get("mailbox") || [])];
-            const hasPomoLetter = mailbox.some(m => m.type === "pomo_milestone" && m.date === today);
-            if (!hasPomoLetter) {
-              mailbox.push({
-                id: `pomo_${today}_${Date.now()}`,
-                date: today,
-                title: translate("letterPomoMilestoneTitle") || "专注里程碑达成",
-                content: translate("letterPomoMilestoneContent") || "今天你已经完成了 4 个番茄钟！真棒！",
-                read: false,
-                type: "pomo_milestone"
-              });
-              _settingsController.applyUpdate("mailbox", mailbox);
-            }
-          }
-
-          // 累计番茄钟里程碑信件
-          let totalPomos = 0;
-          for (const count of Object.values(currentPomoHistory)) {
-            totalPomos += (Number(count) || 0);
-          }
-
-          // Skin Unlock Enrollment
-          const unlocked = new Set(_settingsController.get("unlockedVariants") || ["default"]);
-          let changedUnlocked = false;
-          if (totalPomos >= 10 && !unlocked.has("chill")) {
-            unlocked.add("chill");
-            changedUnlocked = true;
-          }
-          if (totalPomos >= 20 && !unlocked.has("party")) {
-            unlocked.add("party");
-            changedUnlocked = true;
-          }
-          if (changedUnlocked) {
-            _settingsController.applyUpdate("unlockedVariants", Array.from(unlocked));
-          }
-
-          if (totalPomos === 10 || totalPomos === 20) {
-            const mailbox = [...(_settingsController.get("mailbox") || [])];
-            const letterId = `pet_pomo_milestone_${totalPomos}`;
-            const hasLetter = mailbox.some(m => m.id === letterId);
-            if (!hasLetter) {
-              mailbox.push({
-                id: letterId,
-                date: today,
-                title: translate(`letterPetPomoMilestoneTitle_${totalPomos}`) || `来自宠物的第 ${totalPomos} 次专注感谢信`,
-                content: translate(`letterPetPomoMilestoneContent_${totalPomos}`) || `主人，你太棒了！我们已经累计一起专注了 ${totalPomos} 次！看到你这么努力，我也更有精神了。悄悄送你 20 点亲密度作为礼物哦，要一直加油呀！`,
-                read: false,
-                type: "pet_milestone"
-              });
-              _settingsController.applyUpdate("mailbox", mailbox);
-              const prefs = _settingsController.getSnapshot();
-              if (prefs && prefs.virtualPetEnabled) {
-                const stats = virtualPet.getStats();
-                stats.affection = Math.min(100, stats.affection + 20);
-                stats.lastUpdateAt = Date.now();
-                virtualPet.saveStats(stats);
-              }
-            }
-          }
-
-          const lines = translate("pomodoroFocusCompleteSpeech").split("|");
-          const line = lines[Math.floor(Math.random() * lines.length)];
-          sendToRenderer("show-speech", { text: line });
-        } else {
-          playSound("confirm");
-          const lines = translate("pomodoroBreakCompleteSpeech").split("|");
-          const line = lines[Math.floor(Math.random() * lines.length)];
-          sendToRenderer("show-speech", { text: line });
-        }
-      }
-    });
-
-    // 订阅 pomodoro 设置变更
-    _settingsController.subscribeKey("pomodoro", (value) => {
-      if (value) {
-        pomodoroTimer.updateConfig(value);
-        pomodoroActivityMonitor.updateConfig(value);
-
-        if (!value.enabled) {
-          if (sessions.has("pomodoro")) {
-            updateSession("pomodoro", "idle", "SessionEnd", { agentId: "pomodoro" });
-          }
-        } else {
-          // 重新激活或者应用当前的番茄钟状态到桌宠
-          const curTimerState = pomodoroTimer.state;
-          if (curTimerState === "focus") {
-            updateSession("pomodoro", "working", "PreToolUse", {
-              agentId: "pomodoro",
-              sessionTitle: translate("pomodoroSessionTitleFocus") || "专注中",
-            });
-          } else if (curTimerState === "shortBreak" || curTimerState === "longBreak") {
-            const title = curTimerState === "shortBreak"
-              ? (translate("pomodoroSessionTitleShortBreak") || "短休息")
-              : (translate("pomodoroSessionTitleLongBreak") || "长休息");
-            updateSession("pomodoro", "juggling", "PostToolUse", {
-              agentId: "pomodoro",
-              sessionTitle: title,
-            });
-          }
-        }
-      }
-    });
-
-    // IPC 注册
-    ipcMain.handle("pomodoro:start", () => {
-      pomodoroTimer.start();
-      return pomodoroTimer.getStatus();
-    });
-    ipcMain.handle("pomodoro:pause", () => {
-      pomodoroTimer.pause();
-      return pomodoroTimer.getStatus();
-    });
-    ipcMain.handle("pomodoro:skip", () => {
-      pomodoroTimer.skip();
-      return pomodoroTimer.getStatus();
-    });
-    ipcMain.handle("pomodoro:reset", () => {
-      pomodoroTimer.reset();
-      return pomodoroTimer.getStatus();
-    });
-    ipcMain.handle("pomodoro:reset-all", () => {
-      pomodoroTimer.resetAll();
-      return pomodoroTimer.getStatus();
-    });
-    ipcMain.handle("pomodoro:get-status", () => {
-      return pomodoroTimer.getStatus();
-    });
 
     // macOS: bridge the OS app-hidden state (⌘H / Dock right-click → 隐藏) to the
     // pet. Pet windows are setCanHide:NO, so the OS marks the app hidden but the
