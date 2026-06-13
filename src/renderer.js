@@ -912,6 +912,9 @@ function swapToFile(file, state, useObjectChannel, options = {}) {
 window.electronAPI.onStateChange((state, svg) => {
   // Main process state change → cancel any active click reaction
   cancelReaction();
+  if (typeof updateTypingSparks === "function") {
+    updateTypingSparks(state);
+  }
   // Track the latest state name so the Kimi permission pulse can re-trigger
   // swapToFile() with the matching state for eye-tracking decisions.
   currentState = state;
@@ -1470,4 +1473,185 @@ if (window.electronAPI && typeof window.electronAPI.onShowSpeech === "function")
 if (!currentDisplayedSvg && _idleFollowSvg) {
   currentIdleSvg = _idleFollowSvg;
   swapToFile(_idleFollowSvg, "idle");
+}
+
+// ── Special Visual Effects & Particle System ──
+let sparkInterval = null;
+let coinInterval = null;
+let enableGoldAura = false;
+
+// Inject CSS styles for particle animation and glows
+(function injectEffectsCSS() {
+  if (typeof document !== "undefined" && document.head) {
+    const styleEl = document.createElement("style");
+    styleEl.textContent = `
+      @keyframes spark-fly {
+        0% {
+          transform: translate(-50%, -50%) scale(1);
+          opacity: 1;
+        }
+        100% {
+          transform: translate(calc(-50% + var(--dx)), calc(-50% + var(--dy))) scale(0.2);
+          opacity: 0;
+        }
+      }
+      @keyframes coin-fall {
+        0% {
+          transform: translateY(0) rotateY(0deg);
+          opacity: 0.9;
+        }
+        100% {
+          transform: translateY(220px) rotateY(720deg);
+          opacity: 0;
+        }
+      }
+      .is-coding {
+        filter: drop-shadow(0 0 6px rgba(0, 191, 255, 0.5));
+        animation: coding-glow-pulse 2s ease-in-out infinite;
+      }
+      @keyframes coding-glow-pulse {
+        0%, 100% {
+          filter: drop-shadow(0 0 4px rgba(0, 191, 255, 0.3));
+        }
+        50% {
+          filter: drop-shadow(0 0 10px rgba(0, 191, 255, 0.7));
+        }
+      }
+      .is-hyperactive {
+        filter: drop-shadow(0 0 10px rgba(255, 69, 0, 0.7));
+        animation: hyper-pulse 0.5s ease-in-out infinite alternate;
+      }
+      @keyframes hyper-pulse {
+        0% {
+          filter: drop-shadow(0 0 6px rgba(255, 69, 0, 0.5));
+        }
+        100% {
+          filter: drop-shadow(0 0 15px rgba(255, 69, 0, 0.9));
+        }
+      }
+      .is-thoughtful {
+        filter: drop-shadow(0 0 5px rgba(138, 43, 226, 0.4));
+      }
+      .has-gold-aura {
+        filter: drop-shadow(0 0 10px rgba(255, 215, 0, 0.8)) !important;
+        animation: gold-glow-pulse 3s ease-in-out infinite !important;
+      }
+      @keyframes gold-glow-pulse {
+        0%, 100% {
+          filter: drop-shadow(0 0 6px rgba(255, 215, 0, 0.6)) !important;
+        }
+        50% {
+          filter: drop-shadow(0 0 16px rgba(255, 215, 0, 1)) !important;
+        }
+      }
+    `;
+    document.head.appendChild(styleEl);
+  }
+})();
+
+function createSparkParticle() {
+  if (typeof document === "undefined" || !container) return;
+  const particle = document.createElement("div");
+  particle.className = "typing-spark-particle";
+  const colors = ["#ff4500", "#ff8c00", "#ff0000", "#ffd700"];
+  const color = colors[Math.floor(Math.random() * colors.length)];
+  const size = Math.floor(Math.random() * 5) + 3;
+  const angle = Math.random() * Math.PI * 2;
+  const speed = Math.random() * 60 + 30;
+  const dx = Math.cos(angle) * speed;
+  const dy = Math.sin(angle) * speed;
+  const startX = 50 + (Math.random() * 20 - 10);
+  const startY = 60 + (Math.random() * 20 - 10);
+  
+  particle.style.cssText = `
+    position: absolute;
+    left: ${startX}%;
+    top: ${startY}%;
+    width: ${size}px;
+    height: ${size}px;
+    background: ${color};
+    border-radius: 50%;
+    pointer-events: none;
+    z-index: 100;
+    filter: blur(1px) drop-shadow(0 0 3px ${color});
+    transform: translate(-50%, -50%);
+    animation: spark-fly 0.8s cubic-bezier(0.1, 0.8, 0.3, 1) forwards;
+  `;
+  particle.style.setProperty("--dx", `${dx}px`);
+  particle.style.setProperty("--dy", `${dy}px`);
+  container.appendChild(particle);
+  
+  setTimeout(() => {
+    particle.remove();
+  }, 800);
+}
+
+function createGoldCoinParticle() {
+  if (typeof document === "undefined" || !container) return;
+  const coin = document.createElement("div");
+  coin.className = "gold-coin-particle";
+  const startX = Math.random() * 100;
+  const size = Math.floor(Math.random() * 7) + 6;
+  const fallDuration = Math.random() * 2 + 2;
+  
+  coin.style.cssText = `
+    position: absolute;
+    top: -15px;
+    left: ${startX}%;
+    width: ${size}px;
+    height: ${size}px;
+    background: #ffd700;
+    border: 1px solid #d4af37;
+    border-radius: 50%;
+    box-shadow: 0 0 5px rgba(255,215,0,0.8), inset 0 0 2px rgba(255,255,255,0.6);
+    pointer-events: none;
+    z-index: 99;
+    opacity: 0.9;
+    animation: coin-fall ${fallDuration}s linear forwards;
+  `;
+  container.appendChild(coin);
+  
+  setTimeout(() => {
+    coin.remove();
+  }, fallDuration * 1000);
+}
+
+function updateTypingSparks(state) {
+  if (sparkInterval) {
+    clearInterval(sparkInterval);
+    sparkInterval = null;
+  }
+  if (container) {
+    container.classList.toggle("is-hyperactive", state === "hyperactive");
+    container.classList.toggle("is-coding", state === "coding");
+    container.classList.toggle("is-thoughtful", state === "thoughtful");
+  }
+  
+  if (state === "hyperactive") {
+    sparkInterval = setInterval(() => {
+      createSparkParticle();
+    }, 100);
+  }
+}
+
+function updateCoinRain() {
+  if (coinInterval) {
+    clearInterval(coinInterval);
+    coinInterval = null;
+  }
+  if (enableGoldAura) {
+    coinInterval = setInterval(() => {
+      createGoldCoinParticle();
+    }, 300);
+  }
+}
+
+if (window.electronAPI.onGoldAuraChange) {
+  window.electronAPI.onGoldAuraChange((enabled) => {
+    enableGoldAura = !!enabled;
+    if (container) {
+      container.classList.toggle("has-gold-aura", enableGoldAura);
+    }
+    updateCoinRain();
+  });
 }

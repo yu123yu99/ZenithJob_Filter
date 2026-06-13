@@ -1375,7 +1375,7 @@ html, body {
   text-transform: none;
   letter-spacing: 0;
 }
-.theme-card {
+.theme-card, .theme-card-effect {
   position: relative;
   background: var(--bg);
   border: 1px solid var(--border);
@@ -1387,13 +1387,13 @@ html, body {
   flex-direction: column;
   gap: 8px;
 }
-.theme-card:hover { border-color: var(--accent); }
-.theme-card.active {
+.theme-card:hover, .theme-card-effect:hover { border-color: var(--accent); }
+.theme-card.active, .theme-card-effect.active {
   border-color: var(--accent);
   box-shadow: 0 0 0 2px rgba(217, 119, 87, 0.18);
 }
-.theme-card.pending { opacity: 0.55; cursor: wait; }
-.theme-card:focus-visible {
+.theme-card.pending, .theme-card-effect.pending { opacity: 0.55; cursor: wait; }
+.theme-card:focus-visible, .theme-card-effect:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
 }

@@ -382,9 +382,19 @@ const SCHEMA = {
       hunger: 20,
       fatigue: 0,
       affection: 50,
+      coins: 0,
       lastUpdateAt: Date.now(),
     }),
     normalize: normalizeVirtualPetStats,
+  },
+  unlockedThemes: {
+    type: "array",
+    defaultFactory: () => [],
+    normalize: (val) => (Array.isArray(val) ? val.filter(item => typeof item === "string") : []),
+  },
+  enableGoldAura: {
+    type: "boolean",
+    default: false,
   },
 };
 
@@ -792,12 +802,13 @@ function normalizeVirtualPetConfig(val) {
 }
 
 function normalizeVirtualPetStats(val) {
-  const d = { hunger: 20, fatigue: 0, affection: 50, lastUpdateAt: Date.now() };
+  const d = { hunger: 20, fatigue: 0, affection: 50, coins: 0, lastUpdateAt: Date.now() };
   if (!val || typeof val !== "object" || Array.isArray(val)) return d;
   return {
     hunger: typeof val.hunger === "number" ? Math.max(0, Math.min(100, val.hunger)) : 20,
     fatigue: typeof val.fatigue === "number" ? Math.max(0, Math.min(100, val.fatigue)) : 0,
     affection: typeof val.affection === "number" ? Math.max(0, Math.min(100, val.affection)) : 50,
+    coins: typeof val.coins === "number" ? Math.max(0, val.coins) : 0,
     lastUpdateAt: typeof val.lastUpdateAt === "number" ? val.lastUpdateAt : Date.now(),
   };
 }

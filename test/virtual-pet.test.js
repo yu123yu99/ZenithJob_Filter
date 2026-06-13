@@ -804,3 +804,135 @@ test("virtual pet play game interactions (paddle)", () => {
   }
 });
 
+test("virtual pet WPM and typing level logical state resolution", () => {
+  const activityMonitor = require("../src/activity-monitor");
+  activityMonitor.activityTimestamps = [];
+  activityMonitor.lastActivityAt = Date.now();
+  
+  assert.strictEqual(activityMonitor.getWPM(), 0);
+  assert.strictEqual(activityMonitor.getTypingLevel(), "idle");
+  
+  for (let i = 0; i < 10; i++) {
+    activityMonitor.recordActivity();
+  }
+  assert.strictEqual(activityMonitor.getWPM(), 10);
+  assert.strictEqual(activityMonitor.getTypingLevel(), "thoughtful");
+  
+  activityMonitor.activityTimestamps = [];
+  for (let i = 0; i < 40; i++) {
+    activityMonitor.activityTimestamps.push(Date.now());
+  }
+  assert.strictEqual(activityMonitor.getWPM(), 40);
+  assert.strictEqual(activityMonitor.getTypingLevel(), "coding");
+  
+  activityMonitor.activityTimestamps = [];
+  for (let i = 0; i < 80; i++) {
+    activityMonitor.activityTimestamps.push(Date.now());
+  }
+  assert.strictEqual(activityMonitor.getWPM(), 80);
+  assert.strictEqual(activityMonitor.getTypingLevel(), "hyperactive");
+  
+  let stats = { hunger: 20, fatigue: 0, affection: 50, coins: 0 };
+  const mockCtx = {
+    getPrefs: () => ({
+      virtualPetEnabled: true,
+      virtualPetConfig: {
+        lateNightStartHour: 24,
+        lateNightEndHour: 0,
+      },
+      virtualPetStats: stats
+    })
+  };
+  virtualPet.init(mockCtx);
+  
+  const state = virtualPet.getLogicalState("working");
+  assert.strictEqual(state, "hyperactive");
+});
+
+test("virtual pet play game coins reward persistence", () => {
+  let stats = {
+    hunger: 50,
+    fatigue: 50,
+    affection: 50,
+    coins: 10,
+    lastUpdateAt: Date.now()
+  };
+  const mockCtx = {
+    getPrefs: () => ({
+      virtualPetEnabled: true,
+      virtualPetStats: stats
+    }),
+    settingsController: {
+      applyUpdate: (key, val) => {
+        if (key === "virtualPetStats") stats = val;
+      }
+    },
+    translate: (k) => k
+  };
+
+  virtualPet.init(mockCtx);
+
+  const originalMathRandom = Math.random;
+  try {
+    let randIdx = 0;
+    Math.random = () => {
+      randIdx++;
+      return randIdx === 1 ? 0.95 : 0.05;
+    };
+    
+    stats.coins = 10;
+    const res = virtualPet.playGame("dice");
+    assert.ok(res);
+    assert.strictEqual(stats.coins, 15);
+    assert.ok(res.text.includes("gameCoinsEarned") || res.text.includes("获得") || res.text.includes("coins"));
+  } finally {
+    Math.random = originalMathRandom;
+  }
+});
+
+test("buySnack command logic in settings actions", () => {
+  const { commandRegistry } = require("../src/settings-actions");
+  const buySnack = commandRegistry.buySnack;
+  
+  // 1. 金币不足的情况
+  const snapshotNoCoins = {
+    virtualPetEnabled: true,
+    virtualPetStats: { hunger: 50, fatigue: 50, affection: 50, coins: 5 }
+  };
+  const resNoCoins = buySnack({ snackId: "snack-fish" }, { snapshot: snapshotNoCoins });
+  assert.strictEqual(resNoCoins.status, "error");
+  assert.ok(resNoCoins.message.includes("Insufficient coins"));
+
+  // 2. 正常购买并使用的属性改变
+  const snapshotOk = {
+    virtualPetEnabled: true,
+    virtualPetStats: { hunger: 50, fatigue: 50, affection: 50, coins: 15 }
+  };
+  const resOk = buySnack({ snackId: "snack-fish" }, { snapshot: snapshotOk });
+  assert.strictEqual(resOk.status, "ok");
+  assert.strictEqual(resOk.commit.virtualPetStats.coins, 5);
+  assert.strictEqual(resOk.commit.virtualPetStats.hunger, 15);
+  assert.strictEqual(resOk.commit.virtualPetStats.affection, 52);
+
+  // 3. 属性越界限制（下限为0，上限为100）
+  const snapshotOOB = {
+    virtualPetEnabled: true,
+    virtualPetStats: { hunger: 5, fatigue: 10, affection: 98, coins: 30 }
+  };
+  const resOOB = buySnack({ snackId: "snack-drink" }, { snapshot: snapshotOOB });
+  assert.strictEqual(resOOB.status, "ok");
+  assert.strictEqual(resOOB.commit.virtualPetStats.coins, 5);
+  assert.strictEqual(resOOB.commit.virtualPetStats.hunger, 0);
+  assert.strictEqual(resOOB.commit.virtualPetStats.fatigue, 0);
+  assert.strictEqual(resOOB.commit.virtualPetStats.affection, 100);
+
+  // 4. 桌宠系统禁用的情况
+  const snapshotDisabled = {
+    virtualPetEnabled: false,
+    virtualPetStats: { hunger: 50, fatigue: 50, affection: 50, coins: 20 }
+  };
+  const resDisabled = buySnack({ snackId: "snack-fish" }, { snapshot: snapshotDisabled });
+  assert.strictEqual(resDisabled.status, "error");
+});
+
+

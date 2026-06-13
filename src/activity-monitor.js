@@ -9,6 +9,7 @@ class ActivityMonitor {
     this.idleTimeoutMs = 300000; // 5分钟
     this.checkInterval = null;
     this.isAway = false;
+    this.activityTimestamps = [];
   }
 
   init(ctx, timer, pomodoroPrefs) {
@@ -42,6 +43,10 @@ class ActivityMonitor {
   }
 
   recordActivity() {
+    this.activityTimestamps.push(Date.now());
+    if (this.activityTimestamps.length > 500) {
+      this.activityTimestamps.shift();
+    }
     this.lastActivityAt = Date.now();
     if (this.isAway) {
       this.isAway = false;
@@ -97,6 +102,29 @@ class ActivityMonitor {
         );
       }
     }
+  }
+
+  getWPM() {
+    const limit = Date.now() - 60000;
+    this.activityTimestamps = this.activityTimestamps.filter((t) => t > limit);
+    return this.activityTimestamps.length;
+  }
+
+  getTypingLevel() {
+    const wpm = this.getWPM();
+    if (Date.now() - this.lastActivityAt >= 300000) {
+      return "idle";
+    }
+    if (wpm === 0) {
+      return "idle";
+    }
+    if (wpm > 0 && wpm <= 15) {
+      return "thoughtful";
+    }
+    if (wpm > 15 && wpm <= 60) {
+      return "coding";
+    }
+    return "hyperactive";
   }
 
   destroy() {

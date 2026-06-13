@@ -1248,7 +1248,162 @@ const repairDoctorIssue = createRepairDoctorIssue({
   setBubbleCategoryEnabled,
 });
 
+function unlockTheme(payload, deps) {
+  const themeId = payload && payload.themeId;
+  if (themeId !== "gold-effect") {
+    return { status: "error", message: `Unsupported unlock themeId: ${themeId}` };
+  }
+  const snapshot = (deps && deps.snapshot) || {};
+  const stats = snapshot.virtualPetStats || { coins: 0 };
+  const coins = typeof stats.coins === "number" ? stats.coins : 0;
+  if (coins < 100) {
+    return { status: "error", message: `Insufficient coins. You need 100 coins to unlock this theme, but you only have ${coins}!` };
+  }
+  const unlocked = snapshot.unlockedThemes || [];
+  if (unlocked.includes(themeId)) {
+    return { status: "ok", message: "Theme is already unlocked!" };
+  }
+  const nextUnlocked = [...unlocked, themeId];
+  const nextStats = { ...stats, coins: coins - 100, lastUpdateAt: Date.now() };
+  return {
+    status: "ok",
+    commit: {
+      unlockedThemes: nextUnlocked,
+      virtualPetStats: nextStats
+    }
+  };
+}
+
+function buySnack(payload, deps) {
+  const snackId = payload && payload.snackId;
+  const snacks = {
+    "snack-fish": { price: 10, hungerReduce: 35, fatigueReduce: 0, affectionGain: 2 },
+    "snack-drink": { price: 25, hungerReduce: 10, fatigueReduce: 30, affectionGain: 5 },
+    "snack-catnip": { price: 50, hungerReduce: 0, fatigueReduce: 15, affectionGain: 30 },
+  };
+
+  const snack = snacks[snackId];
+  if (!snack) {
+    return { status: "error", message: `Unsupported snackId: ${snackId}` };
+  }
+
+  const snapshot = (deps && deps.snapshot) || {};
+  if (snapshot.virtualPetEnabled === false) {
+    return { status: "error", message: "Virtual pet system is disabled." };
+  }
+
+  const stats = snapshot.virtualPetStats || { hunger: 20, fatigue: 0, affection: 50, coins: 0 };
+  const coins = typeof stats.coins === "number" ? stats.coins : 0;
+
+  if (coins < snack.price) {
+    return { status: "error", message: `Insufficient coins. You need ${snack.price} coins, but you only have ${coins}!` };
+  }
+
+  const nextStats = {
+    ...stats,
+    coins: coins - snack.price,
+    hunger: Math.max(0, (typeof stats.hunger === "number" ? stats.hunger : 20) - snack.hungerReduce),
+    fatigue: Math.max(0, (typeof stats.fatigue === "number" ? stats.fatigue : 0) - snack.fatigueReduce),
+    affection: Math.min(100, (typeof stats.affection === "number" ? stats.affection : 50) + snack.affectionGain),
+    lastUpdateAt: Date.now()
+  };
+
+  return {
+    status: "ok",
+    commit: {
+      virtualPetStats: nextStats
+    }
+  };
+}
+
+async function installIntegration(payload, deps) {
+  const childProcess = require("child_process");
+  const path = require("path");
+  return new Promise((resolve) => {
+    const scriptPath = path.join(__dirname, "../hooks/install.js");
+    const child = childProcess.fork(scriptPath, [], {
+      stdio: "pipe",
+    });
+    
+    let stdout = "";
+    let stderr = "";
+    child.stdout.on("data", (data) => {
+      stdout += data.toString();
+    });
+    child.stderr.on("data", (data) => {
+      stderr += data.toString();
+    });
+    
+    child.on("close", (code) => {
+      if (code === 0) {
+        resolve({ status: "ok", message: stdout || "Integration hooks installed successfully" });
+      } else {
+        resolve({ status: "error", message: stderr || stdout || `Installation script exited with code ${code}` });
+      }
+    });
+  });
+}
+
+async function uninstallIntegration(payload, deps) {
+  const childProcess = require("child_process");
+  const path = require("path");
+  return new Promise((resolve) => {
+    const scriptPath = path.join(__dirname, "../hooks/uninstall.js");
+    const child = childProcess.fork(scriptPath, [], {
+      stdio: "pipe",
+    });
+    
+    let stdout = "";
+    let stderr = "";
+    child.stdout.on("data", (data) => {
+      stdout += data.toString();
+    });
+    child.stderr.on("data", (data) => {
+      stderr += data.toString();
+    });
+    
+    child.on("close", (code) => {
+      if (code === 0) {
+        resolve({ status: "ok", message: stdout || "Integration hooks uninstalled successfully" });
+      } else {
+        resolve({ status: "error", message: stderr || stdout || `Uninstallation script exited with code ${code}` });
+      }
+    });
+  });
+}
+
+function getIntegrationsStatus(payload, deps) {
+  const { runDoctorChecks } = require("./doctor");
+  const snapshot = (deps && deps.snapshot) || {};
+  const server = deps && deps.server;
+  const doNotDisturb = deps && typeof deps.getDoNotDisturb === "function" ? deps.getDoNotDisturb() : false;
+  
+  const doctorResult = runDoctorChecks({
+    server,
+    prefs: snapshot,
+    doNotDisturb,
+  });
+  
+  const agentCheck = doctorResult.checks.find(c => c && c.id === "agent-integrations");
+  const details = agentCheck ? agentCheck.details : [];
+  
+  return {
+    status: "ok",
+    details,
+  };
+}
+
+unlockTheme.lockKey = "virtualPetStats";
+buySnack.lockKey = "virtualPetStats";
+installIntegration.lockKey = "agentIntegrationCleanup";
+uninstallIntegration.lockKey = "agentIntegrationCleanup";
+
 const commandRegistry = {
+  unlockTheme,
+  buySnack,
+  installIntegration,
+  uninstallIntegration,
+  getIntegrationsStatus,
   removeTheme,
   installHooks,
   uninstallHooks,

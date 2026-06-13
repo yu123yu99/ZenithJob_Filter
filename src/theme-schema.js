@@ -75,6 +75,9 @@ const VISUAL_FALLBACK_STATES = new Set([
   "exhausted",
   "stretching",
   "hungry",
+  "thoughtful",
+  "coding",
+  "hyperactive",
 ]);
 
 function validateTheme(cfg) {

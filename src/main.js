@@ -254,6 +254,8 @@ const _settingsController = createSettingsController({
     clearShortcutFailure: (actionId) => {
       if (shortcutRuntime) shortcutRuntime.clearFailure(actionId);
     },
+    get server() { return _server; },
+    getDoNotDisturb: () => doNotDisturb,
   },
 });
 
@@ -3317,6 +3319,9 @@ function createWindow() {
   _settingsController.subscribeKey("flowGuard", () => {
     if (flowGuard) flowGuard.syncSettings();
   });
+  _settingsController.subscribeKey("enableGoldAura", (value) => {
+    sendToRenderer("gold-aura-change", value);
+  });
   // Wait for renderer to be ready before sending initial state
   // If hooks arrived during startup, respect them instead of forcing idle
   // Also handles crash recovery (render-process-gone → reload)
@@ -3326,6 +3331,7 @@ function createWindow() {
   win.webContents.on("did-finish-load", () => {
     sendToRenderer("theme-config", themeRuntime.getRendererConfig());
     sendToRenderer("viewport-offset", petWindowRuntime.getViewportOffsetY());
+    sendToRenderer("gold-aura-change", _settingsController.get("enableGoldAura"));
     if (themeRuntime.isReloadInProgress()) return;
     syncRendererStateAfterLoad();
   });

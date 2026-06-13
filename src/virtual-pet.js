@@ -15,6 +15,16 @@ function calculateStarveMinutes(startHunger, elapsedMin, config) {
   return Math.max(0, elapsedMin - minutesUntilThreshold);
 }
 
+const {
+  computeLooseClamp,
+  getDisplayInsets,
+  findMatchingDisplay,
+  isPointInAnyWorkArea,
+  computeMergedWorkAreaLimits,
+  SYNTHETIC_WORK_AREA,
+} = require("./work-area");
+const activityMonitor = require("./activity-monitor");
+
 class VirtualPet {
   constructor() {
     this.ctx = null;
@@ -355,6 +365,11 @@ class VirtualPet {
       return targetState;
     }
 
+    const typingLevel = activityMonitor.getTypingLevel();
+    if (typingLevel && typingLevel !== "idle" && currentSessionsState !== "sleeping") {
+      return typingLevel;
+    }
+
     if (currentSessionsState !== "idle" && currentSessionsState !== "sleeping" && currentSessionsState !== "dozing") {
       return null;
     }
@@ -409,6 +424,7 @@ class VirtualPet {
 
     let text = "";
     let reaction = "attention";
+    let earnedCoins = 0;
 
     const winAff = config.gameWinAffectionReward !== undefined ? config.gameWinAffectionReward : 5;
     const winFat = config.gameWinFatigueReduction !== undefined ? config.gameWinFatigueReduction : 3;
@@ -425,17 +441,20 @@ class VirtualPet {
       if (p1 > p2) {
         stats.affection = Math.min(100, stats.affection + winAff);
         stats.fatigue = Math.max(0, stats.fatigue - winFat);
+        earnedCoins = 5;
         const tWin = translate("gameWin") || "主人赢啦！亲密度 +5，疲劳值 -3！";
         text = `${baseText}\n${tWin}`;
         reaction = "double";
       } else if (p1 < p2) {
         stats.affection = Math.min(100, stats.affection + loseAff);
         stats.fatigue = Math.min(100, stats.fatigue + loseFat);
+        earnedCoins = 1;
         const tLose = translate("gameLose") || "嘿嘿，我赢啦，主人要继续加油哦~ 亲密度 +2，疲劳值 +1！";
         text = `${baseText}\n${tLose}`;
         reaction = "annoyed";
       } else {
         stats.affection = Math.min(100, stats.affection + tieAff);
+        earnedCoins = 3;
         const tTie = translate("gameTie") || "平局！我们真有默契~ 亲密度 +3！";
         text = `${baseText}\n${tTie}`;
         reaction = "attention";
@@ -453,6 +472,7 @@ class VirtualPet {
 
       if (uChoice === pChoice) {
         stats.affection = Math.min(100, stats.affection + tieAff);
+        earnedCoins = 3;
         const tTie = translate("gameTie") || "平局！我们真有默契~ 亲密度 +3！";
         text = `${baseText}\n${tTie}`;
         reaction = "attention";
@@ -463,12 +483,14 @@ class VirtualPet {
       ) {
         stats.affection = Math.min(100, stats.affection + winAff);
         stats.fatigue = Math.max(0, stats.fatigue - winFat);
+        earnedCoins = 5;
         const tWin = translate("gameWin") || "主人赢啦！亲密度 +5，疲劳值 -3！";
         text = `${baseText}\n${tWin}`;
         reaction = "double";
       } else {
         stats.affection = Math.min(100, stats.affection + loseAff);
         stats.fatigue = Math.min(100, stats.fatigue + loseFat);
+        earnedCoins = 1;
         const tLose = translate("gameLose") || "嘿嘿，我赢啦，主人要继续加油哦~ 亲密度 +2，疲劳值 +1！";
         text = `${baseText}\n${tLose}`;
         reaction = "annoyed";
@@ -481,18 +503,21 @@ class VirtualPet {
       if (coinResult === "edge") {
         stats.affection = Math.min(100, stats.affection + 10);
         stats.fatigue = Math.max(0, stats.fatigue - 5);
+        earnedCoins = 20;
         const tEdge = translate("gameCoinEdge") || "天哪！硬币竟然立起来了！这概率也太低了吧~ 亲密度 +10，疲劳值 -5！";
         text = `${baseText}\n${tEdge}`;
         reaction = "double";
       } else if (coinResult === "tails") {
         stats.affection = Math.min(100, stats.affection + winAff);
         stats.fatigue = Math.max(0, stats.fatigue - winFat);
+        earnedCoins = 5;
         const tWin = translate("gameCoinWin") || "硬币是反面！主人赢啦！亲密度 +5，疲劳值 -3！";
         text = `${baseText}\n${tWin}`;
         reaction = "double";
       } else {
         stats.affection = Math.min(100, stats.affection + loseAff);
         stats.fatigue = Math.min(100, stats.fatigue + loseFat);
+        earnedCoins = 1;
         const tLose = translate("gameCoinLose") || "硬币是正面！我赢啦，主人真可惜~ 亲密度 +2，疲劳值 +1！";
         text = `${baseText}\n${tLose}`;
         reaction = "annoyed";
@@ -516,32 +541,43 @@ class VirtualPet {
       if (n === 10) {
         stats.affection = Math.min(100, stats.affection + 10);
         stats.fatigue = Math.max(0, stats.fatigue - 6);
+        earnedCoins = 10;
         const tPerfect = translate("gamePaddlePerfect") || "完美通关！10 个砖块全部消除！亲密度 +10，疲劳值 -6！";
         text = `${baseText}\n${tPerfect}`;
         reaction = "double";
       } else if (n >= 5) {
         stats.affection = Math.min(100, stats.affection + winAff);
         stats.fatigue = Math.max(0, stats.fatigue - winFat);
+        earnedCoins = 5;
         const tWin = translate("gamePaddleWin") || "表现不错！击碎了 {n} 个砖块！亲密度 +5，疲劳值 -3！";
         text = `${baseText}\n${tWin.replace("{n}", n)}`;
         reaction = "double";
       } else if (n >= 1) {
         stats.affection = Math.min(100, stats.affection + loseAff);
         stats.fatigue = Math.min(100, stats.fatigue + loseFat);
+        earnedCoins = 1;
         const tLose = translate("gamePaddleLose") || "啊呀漏球了！只击碎了 {n} 个砖块。亲密度 +2，疲劳值 +1！";
         text = `${baseText}\n${tLose.replace("{n}", n)}`;
         reaction = "annoyed";
       } else {
         stats.affection = Math.min(100, stats.affection + 1);
         stats.fatigue = Math.min(100, stats.fatigue + 2);
+        earnedCoins = 1;
         const tSuck = translate("gamePaddleSuck") || "开局即漏球！一个砖块都没打碎……亲密度 +1，疲劳值 +2！";
         text = `${baseText}\n${tSuck}`;
         reaction = "annoyed";
       }
     }
 
+    stats.coins = (stats.coins || 0) + earnedCoins;
     stats.lastUpdateAt = Date.now();
     this.saveStats(stats);
+
+    const coinsMsg = (translate("gameCoinsEarned") || "Received {c} coins! Current total: {total}")
+      .replace("{c}", earnedCoins)
+      .replace("{total}", stats.coins);
+    text = `${text}\n${coinsMsg}`;
+
     return { text, reaction, stats };
   }
 }

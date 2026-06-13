@@ -48,6 +48,13 @@ function hasOwnVisualFiles(stateBindings, state) {
 function resolveVisualBinding(state, stateBindings, options = {}) {
   const pickFile = typeof options.pickStateFile === "function" ? options.pickStateFile : pickStateFile;
   let cursor = state;
+  if (cursor === "hyperactive" && !hasOwnVisualFiles(stateBindings, "hyperactive")) {
+    cursor = "working";
+  } else if (cursor === "coding" && !hasOwnVisualFiles(stateBindings, "coding")) {
+    cursor = "working";
+  } else if (cursor === "thoughtful" && !hasOwnVisualFiles(stateBindings, "thoughtful")) {
+    cursor = "thinking";
+  }
   let visited = null;
   for (let hops = 0; hops <= 3; hops += 1) {
     const entry = stateBindings && stateBindings[cursor];

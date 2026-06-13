@@ -25,6 +25,7 @@ contextBridge.exposeInMainWorld("electronAPI", {
   onEndDragReaction: (cb) => ipcRenderer.on("end-drag-reaction", () => cb()),
   onPlayClickReaction: (cb) => ipcRenderer.on("play-click-reaction", (_, svg, duration) => cb(svg, duration)),
   onShowSpeech: (cb) => ipcRenderer.on("show-speech", (_, payload) => cb(payload)),
+  onGoldAuraChange: (cb) => ipcRenderer.on("gold-aura-change", (_, enabled) => cb(enabled)),
   // Sound playback (from main)
   onPreloadSounds: (cb) => ipcRenderer.on("preload-sounds", (_, payload) => cb(payload)),
   onPlaySound: (cb) => ipcRenderer.on("play-sound", (_, payload) => cb(payload)),

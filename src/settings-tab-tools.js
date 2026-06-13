@@ -269,6 +269,171 @@
 
     maintenance.appendChild(maintenanceGrid);
     parent.appendChild(maintenance);
+
+    // IDE & AI Tools Integrations Section
+    const integrationSection = document.createElement("section");
+    integrationSection.className = "section tools-section";
+    const integrationTitle = document.createElement("div");
+    integrationTitle.className = "section-title";
+    integrationTitle.textContent = t("toolsIntegrationSectionTitle") || "IDE & AI 插件集成";
+    integrationSection.appendChild(integrationTitle);
+
+    const integrationDesc = document.createElement("p");
+    integrationDesc.className = "subtitle";
+    integrationDesc.style.margin = "4px 0 16px 0";
+    integrationDesc.style.fontSize = "0.9em";
+    integrationDesc.style.opacity = "0.8";
+    integrationDesc.textContent = t("toolsIntegrationSectionDesc") || "管理并诊断 AI 助手的连接状态。一键安装或卸载 Clawd 挂钩程序。";
+    integrationSection.appendChild(integrationDesc);
+
+    integrationSection.appendChild(buildIntegrationGrid(core));
+
+    const btnRow = document.createElement("div");
+    btnRow.className = "theme-action-buttons";
+    btnRow.style.marginTop = "16px";
+    btnRow.style.gap = "12px";
+
+    const installBtn = document.createElement("button");
+    installBtn.type = "button";
+    installBtn.className = "soft-btn accent";
+    installBtn.textContent = t("toolsIntegrationInstallBtn") || "一键安装挂钩";
+    installBtn.addEventListener("click", () => handleInstallIntegration(core, installBtn));
+
+    const uninstallBtn = document.createElement("button");
+    uninstallBtn.type = "button";
+    uninstallBtn.className = "soft-btn";
+    uninstallBtn.textContent = t("toolsIntegrationUninstallBtn") || "一键卸载挂钩";
+    uninstallBtn.addEventListener("click", () => handleUninstallIntegration(core, uninstallBtn));
+
+    btnRow.appendChild(installBtn);
+    btnRow.appendChild(uninstallBtn);
+    integrationSection.appendChild(btnRow);
+
+    parent.appendChild(integrationSection);
+
+    if (integrationsList.length === 0 && !refreshing) {
+      const setT = typeof setTimeout !== "undefined" ? setTimeout : (typeof window !== "undefined" ? window.setTimeout : null);
+      if (setT) {
+        setT(() => {
+          if (integrationsList.length === 0 && !refreshing) {
+            void refreshIntegrationsStatus(core);
+          }
+        }, 150);
+      }
+    }
+  }
+
+  let integrationsList = [];
+  let refreshing = false;
+
+  async function refreshIntegrationsStatus(core) {
+    if (refreshing) return;
+    refreshing = true;
+    if (window.settingsAPI && typeof window.settingsAPI.command === "function") {
+      try {
+        const res = await window.settingsAPI.command("getIntegrationsStatus");
+        if (res && res.status === "ok") {
+          integrationsList = res.details || [];
+        }
+      } catch (err) {
+        console.error("Failed to fetch integrations status:", err);
+      }
+    }
+    refreshing = false;
+    if (core.state.activeTab === "tools") {
+      core.ops.requestRender({ content: true });
+    }
+  }
+
+  function buildIntegrationGrid(core) {
+    const grid = document.createElement("div");
+    grid.className = "tools-action-grid";
+    grid.style.marginBottom = "16px";
+
+    if (refreshing && integrationsList.length === 0) {
+      const loading = document.createElement("div");
+      loading.className = "placeholder-desc";
+      loading.textContent = t("toolsIntegrationStatusRefreshing") || "正在诊断各连接状态...";
+      grid.appendChild(loading);
+      return grid;
+    }
+
+    for (const agent of integrationsList) {
+      const card = document.createElement("div");
+      card.className = "tools-action-card";
+      
+      const copy = document.createElement("div");
+      copy.className = "tools-action-copy";
+      
+      const title = document.createElement("div");
+      title.className = "tools-action-title";
+      title.textContent = agent.displayName || agent.id;
+      
+      const desc = document.createElement("div");
+      desc.className = "tools-action-desc";
+      desc.textContent = agent.message || agent.reason || "";
+      
+      copy.appendChild(title);
+      copy.appendChild(desc);
+
+      const statusBadge = document.createElement("span");
+      statusBadge.style.display = "inline-block";
+      statusBadge.style.padding = "4px 8px";
+      statusBadge.style.borderRadius = "12px";
+      statusBadge.style.fontSize = "0.8em";
+      statusBadge.style.fontWeight = "bold";
+
+      if (agent.status === "ok") {
+        statusBadge.textContent = t("toolsIntegrationConnected") || "已连接";
+        statusBadge.style.background = "rgba(40, 167, 69, 0.2)";
+        statusBadge.style.color = "#28a745";
+      } else {
+        statusBadge.textContent = t("toolsIntegrationNotConnected") || "未连接";
+        statusBadge.style.background = "rgba(220, 53, 69, 0.2)";
+        statusBadge.style.color = "#dc3545";
+      }
+
+      card.appendChild(copy);
+      card.appendChild(statusBadge);
+      grid.appendChild(card);
+    }
+
+    return grid;
+  }
+
+  async function handleInstallIntegration(core, button) {
+    setButtonBusy(button, true, t("toolsWorking") || "正在执行...", t("toolsIntegrationInstallBtn") || "一键安装挂钩");
+    try {
+      const res = await window.settingsAPI.command("installIntegration");
+      if (res && res.status === "ok") {
+        showToast(res.message || "挂钩安装成功！");
+      } else {
+        throw new Error((res && res.message) || "安装失败");
+      }
+      await refreshIntegrationsStatus(core);
+    } catch (err) {
+      actionError(err);
+    } finally {
+      setButtonBusy(button, false, t("toolsWorking") || "正在执行...", t("toolsIntegrationInstallBtn") || "一键安装挂钩");
+    }
+  }
+
+  async function handleUninstallIntegration(core, button) {
+    if (typeof root.confirm === "function" && !root.confirm("确定要卸载所有挂钩程序吗？这会断开所有 IDE 插件的连接。")) return;
+    setButtonBusy(button, true, t("toolsWorking") || "正在执行...", t("toolsIntegrationUninstallBtn") || "一键卸载挂钩");
+    try {
+      const res = await window.settingsAPI.command("uninstallIntegration");
+      if (res && res.status === "ok") {
+        showToast(res.message || "挂钩卸载成功！");
+      } else {
+        throw new Error((res && res.message) || "卸载失败");
+      }
+      await refreshIntegrationsStatus(core);
+    } catch (err) {
+      actionError(err);
+    } finally {
+      setButtonBusy(button, false, t("toolsWorking") || "正在执行...", t("toolsIntegrationUninstallBtn") || "一键卸载挂钩");
+    }
   }
 
   function init(core) {

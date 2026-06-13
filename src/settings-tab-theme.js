@@ -68,6 +68,22 @@
       parent.appendChild(sectionEl);
     }
 
+    // Special Effects Section
+    const effectsSection = document.createElement("section");
+    effectsSection.className = "theme-section";
+
+    const effectsTitle = document.createElement("h2");
+    effectsTitle.className = "theme-section-title";
+    effectsTitle.textContent = t("goldAuraTitle") || "至尊黄金特效 (Gold Aura)";
+    effectsSection.appendChild(effectsTitle);
+
+    const effectsGrid = document.createElement("div");
+    effectsGrid.className = "theme-grid";
+    effectsGrid.appendChild(buildGoldAuraCard());
+    effectsSection.appendChild(effectsGrid);
+
+    parent.appendChild(effectsSection);
+
     if (runtime.registryThemes && runtime.registryThemes.length > 0) {
       const sectionEl = document.createElement("section");
       sectionEl.className = "theme-section theme-registry-section";
@@ -85,6 +101,108 @@
       sectionEl.appendChild(grid);
       parent.appendChild(sectionEl);
     }
+  }
+
+  function buildGoldAuraCard() {
+    const snapshot = state.snapshot || {};
+    const unlockedThemes = snapshot.unlockedThemes || [];
+    const coins = (snapshot.virtualPetStats && snapshot.virtualPetStats.coins) || 0;
+    const isUnlocked = unlockedThemes.includes("gold-effect");
+    const isEnabled = !!snapshot.enableGoldAura;
+
+    const card = document.createElement("div");
+    card.className = "theme-card-effect gold-aura-card";
+    card.setAttribute("role", "checkbox");
+    card.setAttribute("tabindex", "0");
+    card.setAttribute("aria-checked", isEnabled ? "true" : "false");
+    if (isEnabled) card.classList.add("active");
+
+    const thumb = document.createElement("div");
+    thumb.className = "theme-thumb gold-aura-thumb";
+    thumb.innerHTML = `
+      <div class="gold-aura-preview-glow" style="
+        width: 100%;
+        height: 100%;
+        background: radial-gradient(circle, rgba(255,215,0,0.6) 0%, rgba(255,215,0,0) 70%);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        font-size: 32px;
+        filter: drop-shadow(0 0 8px rgba(255,215,0,0.8));
+      ">🪙</div>
+    `;
+    card.appendChild(thumb);
+
+    const name = document.createElement("div");
+    name.className = "theme-card-name";
+    const nameText = document.createElement("span");
+    nameText.className = "theme-card-name-text";
+    nameText.textContent = t("goldAuraTitle") || "至尊黄金特效 (Gold Aura)";
+    name.appendChild(nameText);
+    
+    const badge = document.createElement("span");
+    badge.className = "theme-card-badge accent";
+    badge.textContent = isUnlocked ? (t("goldAuraUnlockedBadge") || "已解锁") : (t("goldAuraLockedBadge") || "未解锁");
+    name.appendChild(badge);
+    card.appendChild(name);
+
+    const desc = document.createElement("div");
+    desc.className = "theme-card-desc";
+    desc.style.fontSize = "0.8em";
+    desc.style.opacity = "0.7";
+    desc.style.margin = "4px 8px";
+    desc.style.lineHeight = "1.3";
+    desc.textContent = t("goldAuraDesc") || "售价 100 金币。启用后为桌宠添加璀璨金色外发光及下落金币雨粒子特效。";
+    card.appendChild(desc);
+
+    const footer = document.createElement("div");
+    footer.className = "theme-card-footer";
+
+    const indicator = document.createElement("span");
+    indicator.className = "theme-card-check";
+    indicator.textContent = isEnabled ? t("themeActiveIndicator") : "";
+    footer.appendChild(indicator);
+
+    if (!isUnlocked) {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "soft-btn accent theme-download-btn";
+      btn.textContent = `${t("goldAuraUnlockBtn") || "解锁 (100 金币)"}`;
+      btn.title = `需要 100 金币，当前有 ${coins} 金币`;
+      if (coins < 100) {
+        btn.disabled = true;
+        btn.title = `金币不足！需要 100 金币，当前仅有 ${coins} 金币。`;
+      }
+      btn.addEventListener("click", (ev) => {
+        ev.stopPropagation();
+        window.settingsAPI.command("unlockTheme", { themeId: "gold-effect" })
+          .then((res) => {
+            if (res && res.status === "ok") {
+              ops.showToast(t("toastGoldAuraUnlocked") || "解锁至尊黄金特效成功！");
+              ops.requestRender({ content: true });
+            } else {
+              ops.showToast((res && res.message) || "解锁失败", { error: true });
+            }
+          });
+      });
+      footer.appendChild(btn);
+    } else {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "soft-btn theme-download-btn";
+      btn.textContent = isEnabled ? (t("goldAuraDisableBtn") || "停用") : (t("goldAuraEnableBtn") || "启用");
+      btn.addEventListener("click", (ev) => {
+        ev.stopPropagation();
+        window.settingsAPI.update("enableGoldAura", !isEnabled)
+          .then(() => {
+            ops.requestRender({ content: true });
+          });
+      });
+      footer.appendChild(btn);
+    }
+
+    card.appendChild(footer);
+    return card;
   }
 
   function getThemeSections(themes) {

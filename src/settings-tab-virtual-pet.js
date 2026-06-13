@@ -41,6 +41,7 @@
         hunger: 20,
         fatigue: 0,
         affection: 50,
+        coins: 0,
         lastUpdateAt: Date.now(),
       },
     };
@@ -84,6 +85,95 @@
         `<div style="height:100%;width:${pct}%;background:${color};border-radius:4px;transition:width 0.4s ease;"></div>` +
       `</div>`;
     return div;
+  }
+
+  function buildSnackShopSection(prefs) {
+    const coins = (prefs.stats && prefs.stats.coins) || 0;
+    const list = [
+      { id: "snack-fish", nameKey: "snackFishName", descKey: "snackFishDesc", price: 10, icon: "🐟" },
+      { id: "snack-drink", nameKey: "snackDrinkName", descKey: "snackDrinkDesc", price: 25, icon: "⚡" },
+      { id: "snack-catnip", nameKey: "snackCatnipName", descKey: "snackCatnipDesc", price: 50, icon: "🌿" },
+    ];
+
+    const grid = document.createElement("div");
+    grid.className = "tools-action-grid";
+
+    for (const snack of list) {
+      const card = document.createElement("div");
+      card.className = "tools-action-card";
+      card.style.minHeight = "auto";
+      card.style.padding = "12px";
+
+      const copy = document.createElement("div");
+      copy.className = "tools-action-copy";
+
+      const title = document.createElement("div");
+      title.className = "tools-action-title";
+      title.style.display = "flex";
+      title.style.alignItems = "center";
+      title.style.gap = "6px";
+      title.innerHTML = `<span>${snack.icon}</span> <span>${helpers.escapeHtml(t(snack.nameKey))}</span>`;
+
+      const desc = document.createElement("div");
+      desc.className = "tools-action-desc";
+      desc.style.fontSize = "0.85em";
+      desc.style.lineHeight = "1.35";
+      desc.textContent = t(snack.descKey);
+
+      copy.appendChild(title);
+      copy.appendChild(desc);
+
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "soft-btn accent";
+      btn.style.marginTop = "8px";
+      btn.style.width = "100%";
+      btn.textContent = `${t("snackBuyBtn") || "购买并食用"} (${snack.price} 🪙)`;
+
+      if (coins < snack.price) {
+        btn.disabled = true;
+        btn.title = (t("toastSnackNoCoins") || "金币不足！")
+          .replace("{price}", String(snack.price))
+          .replace("{coins}", String(coins));
+      }
+
+      btn.addEventListener("click", () => {
+        btn.disabled = true;
+        window.settingsAPI.command("buySnack", { snackId: snack.id })
+          .then((res) => {
+            if (res && res.status === "ok") {
+              const snackNames = {
+                "snack-fish": t("snackFishName") || "小鱼干",
+                "snack-drink": t("snackDrinkName") || "能量饮料",
+                "snack-catnip": t("snackCatnipName") || "猫草",
+              };
+              const snackEffects = {
+                "snack-fish": t("effectFish") || "饥饿度 -35, 亲密度 +2",
+                "snack-drink": t("effectDrink") || "疲劳度 -30, 饥饿度 -10, 亲密度 +5",
+                "snack-catnip": t("effectCatnip") || "亲密度 +30, 疲劳度 -15",
+              };
+              const msg = (t("toastSnackBought") || "成功购买并食用了{name}！{effect}")
+                .replace("{name}", snackNames[snack.id])
+                .replace("{effect}", snackEffects[snack.id]);
+              ops.showToast(msg);
+              ops.requestRender({ content: true });
+            } else {
+              ops.showToast((res && res.message) || "购买失败", { error: true });
+              btn.disabled = false;
+            }
+          })
+          .catch((err) => {
+            ops.showToast((err && err.message) || "购买失败", { error: true });
+            btn.disabled = false;
+          });
+      });
+
+      card.appendChild(copy);
+      card.appendChild(btn);
+      grid.appendChild(card);
+    }
+
+    return grid;
   }
 
   function render(parent) {
@@ -166,6 +256,19 @@
       ));
 
       parent.appendChild(helpers.buildSection(t("virtualPetSectionStats") || "宠物状态", statsRows));
+
+      // 🛒 零食商店 Section
+      const shopTitle = document.createElement("div");
+      shopTitle.className = "section-title";
+      shopTitle.style.marginTop = "20px";
+      shopTitle.textContent = `${t("snackShopTitle") || "零食商店"} (${t("virtualPetSectionStats") || "宠物状态"}: ${prefs.stats.coins || 0} 🪙)`;
+
+      const shopSection = document.createElement("section");
+      shopSection.className = "section";
+      shopSection.appendChild(shopTitle);
+      shopSection.appendChild(buildSnackShopSection(prefs));
+
+      parent.appendChild(shopSection);
     }
 
     // ── Section 3: 速率调整 ──
