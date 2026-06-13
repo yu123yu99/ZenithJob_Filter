@@ -497,6 +497,47 @@ class VirtualPet {
         text = `${baseText}\n${tLose}`;
         reaction = "annoyed";
       }
+    } else if (gameType === "paddle") {
+      const rand = Math.random();
+      let n = 0;
+      if (rand < 0.05) {
+        n = 10;
+      } else if (rand < 0.50) {
+        n = Math.floor(Math.random() * 5) + 5; // 5..9
+      } else if (rand < 0.90) {
+        n = Math.floor(Math.random() * 4) + 1; // 1..4
+      } else {
+        n = 0;
+      }
+
+      const tPaddle = translate("gamePaddleRoll") || "我们来玩打砖块！弹球飞了出去……啪啪啪击碎了 {n} 个砖块！";
+      const baseText = tPaddle.replace("{n}", n);
+
+      if (n === 10) {
+        stats.affection = Math.min(100, stats.affection + 10);
+        stats.fatigue = Math.max(0, stats.fatigue - 6);
+        const tPerfect = translate("gamePaddlePerfect") || "完美通关！10 个砖块全部消除！亲密度 +10，疲劳值 -6！";
+        text = `${baseText}\n${tPerfect}`;
+        reaction = "double";
+      } else if (n >= 5) {
+        stats.affection = Math.min(100, stats.affection + winAff);
+        stats.fatigue = Math.max(0, stats.fatigue - winFat);
+        const tWin = translate("gamePaddleWin") || "表现不错！击碎了 {n} 个砖块！亲密度 +5，疲劳值 -3！";
+        text = `${baseText}\n${tWin.replace("{n}", n)}`;
+        reaction = "double";
+      } else if (n >= 1) {
+        stats.affection = Math.min(100, stats.affection + loseAff);
+        stats.fatigue = Math.min(100, stats.fatigue + loseFat);
+        const tLose = translate("gamePaddleLose") || "啊呀漏球了！只击碎了 {n} 个砖块。亲密度 +2，疲劳值 +1！";
+        text = `${baseText}\n${tLose.replace("{n}", n)}`;
+        reaction = "annoyed";
+      } else {
+        stats.affection = Math.min(100, stats.affection + 1);
+        stats.fatigue = Math.min(100, stats.fatigue + 2);
+        const tSuck = translate("gamePaddleSuck") || "开局即漏球！一个砖块都没打碎……亲密度 +1，疲劳值 +2！";
+        text = `${baseText}\n${tSuck}`;
+        reaction = "annoyed";
+      }
     }
 
     stats.lastUpdateAt = Date.now();

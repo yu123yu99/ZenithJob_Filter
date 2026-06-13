@@ -237,7 +237,7 @@ function initMobilePreviewServer(ctx) {
                 ctx.handlePetAction(action);
                 broadcastPetStats();
               }
-            } else if (action === "dice" || action === "coin" || action === "rps") {
+            } else if (action === "dice" || action === "coin" || action === "rps" || action === "paddle") {
               if (typeof ctx.handlePetGame === "function") {
                 ctx.handlePetGame(action);
                 broadcastPetStats();

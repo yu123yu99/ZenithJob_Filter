@@ -209,6 +209,14 @@ module.exports = function initMenu(ctx) {
               }
             },
           },
+          {
+            label: t("gamePaddle") || "🧱 Brick Breaker",
+            click: () => {
+              if (typeof ctx.handlePetGame === "function") {
+                ctx.handlePetGame("paddle");
+              }
+            },
+          },
         ],
       },
       buildMiniModeMenuItem(),
@@ -509,6 +517,14 @@ module.exports = function initMenu(ctx) {
             click: () => {
               if (typeof ctx.handlePetGame === "function") {
                 ctx.handlePetGame("coin");
+              }
+            },
+          },
+          {
+            label: t("gamePaddle") || "🧱 Brick Breaker",
+            click: () => {
+              if (typeof ctx.handlePetGame === "function") {
+                ctx.handlePetGame("paddle");
               }
             },
           },

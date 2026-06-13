@@ -70,4 +70,10 @@ var EVENT_LABELS = {
   Notification: "Notification",
   SubagentStart: "Sub-agent started",
   SubagentStop: "Sub-agent stopped",
+  gamePaddle: "Brick breaker game",
+  gamePaddleRoll: "Flipping ball...",
+  gamePaddlePerfect: "Brick breaker: Perfect clear!",
+  gamePaddleWin: "Brick breaker: Win!",
+  gamePaddleLose: "Brick breaker: Lose!",
+  gamePaddleSuck: "Brick breaker: Failed!",
 };

@@ -716,3 +716,89 @@ test("virtual pet respects custom parameters from config", () => {
     Math.random = originalMathRandom;
   }
 });
+
+test("virtual pet play game interactions (paddle)", () => {
+  let stats = {
+    hunger: 50,
+    fatigue: 50,
+    affection: 50,
+    lastUpdateAt: Date.now()
+  };
+  const mockCtx = {
+    getPrefs: () => ({
+      virtualPetEnabled: true,
+      virtualPetStats: stats
+    }),
+    settingsController: {
+      applyUpdate: (key, val) => {
+        if (key === "virtualPetStats") stats = val;
+      }
+    },
+    translate: (k) => k
+  };
+
+  virtualPet.init(mockCtx);
+
+  const originalMathRandom = Math.random;
+  try {
+    // 1. 触发 Perfect (概率 < 0.05): Math.random() = 0.02
+    Math.random = () => 0.02;
+    stats.affection = 50;
+    stats.fatigue = 50;
+    const resPerfect = virtualPet.playGame("paddle");
+    assert.ok(resPerfect);
+    assert.strictEqual(stats.affection, 60); // 50 + 10 = 60
+    assert.strictEqual(stats.fatigue, 44); // 50 - 6 = 44
+    assert.strictEqual(resPerfect.reaction, "double");
+    assert.ok(resPerfect.text.includes("gamePaddlePerfect") || resPerfect.text.includes("完美"));
+
+    // 2. 触发 Win (概率 0.05 <= p < 0.50): Math.random() 第一个值为 0.2
+    // 第二个 Math.random() 用于随机决定打碎砖块数 5..9. 假设返回 0.4 => Math.floor(0.4 * 5) + 5 = 7
+    let randCalls = 0;
+    Math.random = () => {
+      randCalls++;
+      if (randCalls === 1) return 0.2;
+      return 0.4;
+    };
+    stats.affection = 50;
+    stats.fatigue = 50;
+    const resWin = virtualPet.playGame("paddle");
+    assert.ok(resWin);
+    assert.strictEqual(stats.affection, 55); // 50 + 5 = 55
+    assert.strictEqual(stats.fatigue, 47); // 50 - 3 = 47
+    assert.strictEqual(resWin.reaction, "double");
+    assert.ok(resWin.text.includes("gamePaddleWin") || resWin.text.includes("不错"));
+
+    // 3. 触发 Lose (概率 0.50 <= p < 0.90): Math.random() 第一个值为 0.7
+    // 第二个 Math.random() 用于随机决定打碎砖块数 1..4. 假设返回 0.5 => Math.floor(0.5 * 4) + 1 = 3
+    randCalls = 0;
+    Math.random = () => {
+      randCalls++;
+      if (randCalls === 1) return 0.7;
+      return 0.5;
+    };
+    stats.affection = 50;
+    stats.fatigue = 50;
+    const resLose = virtualPet.playGame("paddle");
+    assert.ok(resLose);
+    assert.strictEqual(stats.affection, 52); // 50 + 2 = 52
+    assert.strictEqual(stats.fatigue, 51); // 50 + 1 = 51
+    assert.strictEqual(resLose.reaction, "annoyed");
+    assert.ok(resLose.text.includes("gamePaddleLose") || resLose.text.includes("漏球"));
+
+    // 4. 触发 Suck (概率 p >= 0.90): Math.random() = 0.95
+    Math.random = () => 0.95;
+    stats.affection = 50;
+    stats.fatigue = 50;
+    const resSuck = virtualPet.playGame("paddle");
+    assert.ok(resSuck);
+    assert.strictEqual(stats.affection, 51); // 50 + 1 = 51
+    assert.strictEqual(stats.fatigue, 52); // 50 + 2 = 52
+    assert.strictEqual(resSuck.reaction, "annoyed");
+    assert.ok(resSuck.text.includes("gamePaddleSuck") || resSuck.text.includes("一个砖块都没打碎"));
+
+  } finally {
+    Math.random = originalMathRandom;
+  }
+});
+

@@ -32,6 +32,8 @@
     SubagentStart: "子代理启动", SubagentStop: "子代理停止",
     gameCoin: "掷硬币游戏", gameCoinFlip: "投掷硬币...", gameCoinWin: "掷硬币：正面 (赢)",
     gameCoinLose: "掷硬币：反面 (输)", gameCoinEdge: "掷硬币：立起来了！(彩蛋)",
+    gamePaddle: "打砖块游戏", gamePaddleRoll: "弹球飞了出去...", gamePaddlePerfect: "打砖块：完美通关！",
+    gamePaddleWin: "打砖块：胜利！", gamePaddleLose: "打砖块：失败！", gamePaddleSuck: "打砖块：大失败！",
     petMemoryLowLines: "内存占用过高告警",
   };
 
@@ -80,6 +82,8 @@
     Elicitation: "❓", WorktreeCreate: "🌿",
     gameCoin: "🪙", gameCoinFlip: "🪙", gameCoinWin: "🪙",
     gameCoinLose: "🪙", gameCoinEdge: "🪙",
+    gamePaddle: "🧱", gamePaddleRoll: "🧱", gamePaddlePerfect: "🧱",
+    gamePaddleWin: "🧱", gamePaddleLose: "🧱", gamePaddleSuck: "🧱",
     petMemoryLowLines: "⚠️",
   };
 
@@ -632,7 +636,7 @@
 
     _bindPetActions() {
       var self = this;
-      var actions = ["feed", "pet", "game-coin", "game-dice", "game-rps"];
+      var actions = ["feed", "pet", "game-coin", "game-dice", "game-rps", "game-paddle"];
       actions.forEach(function(act) {
         var btn = document.getElementById("btn-" + act);
         if (btn) {
@@ -641,6 +645,7 @@
             if (act === "game-coin") actionName = "coin";
             else if (act === "game-dice") actionName = "dice";
             else if (act === "game-rps") actionName = "rps";
+            else if (act === "game-paddle") actionName = "paddle";
             
             self.connection.send({
               type: "interact",
@@ -652,7 +657,8 @@
               pet: "摸了摸它，好舒服 👋",
               "game-coin": "抛起了幸运硬币 🪙",
               "game-dice": "摇晃着骰子杯 🎲",
-              "game-rps": "准备出拳！ ✊"
+              "game-rps": "准备出拳！ ✊",
+              "game-paddle": "准备打砖块！ 🧱"
             };
             showToast(labels[act] || "发出互动请求", "success");
           });

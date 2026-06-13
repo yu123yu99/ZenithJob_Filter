@@ -458,11 +458,17 @@ describe("prefs.validate", () => {
   });
 
   it("returns defaults for null/non-object input", () => {
-    const a = prefs.validate(null);
-    const b = prefs.validate("not an object");
-    const d = prefs.getDefaults();
-    assert.deepStrictEqual(a, d);
-    assert.deepStrictEqual(b, d);
+    const originalDateNow = Date.now;
+    Date.now = () => 1000000;
+    try {
+      const a = prefs.validate(null);
+      const b = prefs.validate("not an object");
+      const d = prefs.getDefaults();
+      assert.deepStrictEqual(a, d);
+      assert.deepStrictEqual(b, d);
+    } finally {
+      Date.now = originalDateNow;
+    }
   });
 
   it("positionDisplay defaults to null and round-trips a valid snapshot", () => {
