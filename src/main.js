@@ -88,56 +88,10 @@ const THEME_SWITCH_FADE_FALLBACK_MS = 4000;
 applyWindowsAppUserModelId(app, process.platform);
 
 
-// ── Windows: AllowSetForegroundWindow via FFI ──
-let _allowSetForeground = null;
-let _getForegroundWindow = null;
-let _setForegroundWindow = null;
+// ── Windows FFI: setup native DLL interfaces & Console UTF-8 ──
+const win32Ffi = require("./win32-ffi");
 if (isWin) {
-  try {
-    const koffi = require("koffi");
-    const user32 = koffi.load("user32.dll");
-    _allowSetForeground = user32.func("bool __stdcall AllowSetForegroundWindow(int dwProcessId)");
-    _getForegroundWindow = user32.func("intptr __stdcall GetForegroundWindow()");
-    _setForegroundWindow = user32.func("bool __stdcall SetForegroundWindow(intptr hWnd)");
-  } catch (err) {
-    console.warn("Clawd: koffi FFI functions not available:", err.message);
-  }
-}
-
-// ── Windows: switch the dev console to UTF-8 ──
-//
-// `npm start` attaches Clawd to a parent PowerShell/cmd console. That
-// console defaults to the system codepage (CP936 on zh-CN), so any
-// Chinese string we console.log lands as mojibake — the strings are
-// already UTF-8 in memory (after the GBK stderr decode fix), but the
-// console interprets the bytes as GBK on the way out.
-//
-// SetConsoleOutputCP(65001) tells the attached console to interpret
-// stdout/stderr as UTF-8 while Clawd is running. Packaged builds run under
-// the Windows GUI subsystem with no console attached, so this call is a
-// no-op there.
-let _restoreConsoleOutputCP = null;
-if (isWin) {
-  try {
-    const koffi = require("koffi");
-    const kernel32 = koffi.load("kernel32.dll");
-    const getConsoleOutputCP = kernel32.func("uint __stdcall GetConsoleOutputCP()");
-    const setConsoleOutputCP = kernel32.func("bool __stdcall SetConsoleOutputCP(uint wCodePageID)");
-    const previousOutputCP = getConsoleOutputCP();
-    if (setConsoleOutputCP(65001) && previousOutputCP && previousOutputCP !== 65001) {
-      let restored = false;
-      _restoreConsoleOutputCP = () => {
-        if (restored) return;
-        restored = true;
-        try { setConsoleOutputCP(previousOutputCP); } catch {}
-      };
-      app.once("will-quit", _restoreConsoleOutputCP);
-      process.once("exit", _restoreConsoleOutputCP);
-    }
-  } catch (err) {
-    // Best-effort — mojibake in dev console is annoying but not fatal.
-    console.warn("Clawd: SetConsoleOutputCP(65001) failed:", err && err.message);
-  }
+  win32Ffi.setupConsoleUtf8(app);
 }
 
 
@@ -1454,7 +1408,7 @@ function showSystemNotification(title, body) {
 }
 
 // ── Terminal focus — delegated to src/focus.js ──
-const _focus = require("./focus")({ _allowSetForeground, focusLog });
+const _focus = require("./focus")({ _allowSetForeground: win32Ffi.allowSetForeground, focusLog });
 const {
   initFocusHelper,
   killFocusHelper,
@@ -1481,9 +1435,9 @@ function getHwndFromBuffer(buf) {
 }
 
 function captureLastActiveExternalWindow() {
-  if (!isWin || typeof _getForegroundWindow !== "function") return;
+  if (!isWin || typeof win32Ffi.getForegroundWindow !== "function") return;
   try {
-    const fgHwnd = _getForegroundWindow();
+    const fgHwnd = win32Ffi.getForegroundWindow();
     if (!fgHwnd || fgHwnd === 0) return;
 
     let isClawd = false;
@@ -1509,10 +1463,10 @@ function captureLastActiveExternalWindow() {
 }
 
 function restoreLastActiveExternalWindow() {
-  if (!isWin || typeof _setForegroundWindow !== "function" || !lastActiveExternalHwnd) return;
+  if (!isWin || typeof win32Ffi.setForegroundWindow !== "function" || !lastActiveExternalHwnd) return;
   try {
     focusLog(`[FocusCapture] Restoring focus to HWND: ${lastActiveExternalHwnd}`);
-    _setForegroundWindow(lastActiveExternalHwnd);
+    win32Ffi.setForegroundWindow(lastActiveExternalHwnd);
   } catch (err) {
     focusLog(`[FocusCapture] Restore failed: ${err.message}`);
   } finally {
