@@ -3590,6 +3590,8 @@ if (!gotTheLock) {
       updateSession: (...args) => updateSession(...args),
       sendToRenderer: (...args) => sendToRenderer(...args),
       sessions,
+      enableDoNotDisturb: () => enableDoNotDisturb(),
+      disableDoNotDisturb: () => disableDoNotDisturb(),
     });
 
     petRuntime = createPetRuntime({

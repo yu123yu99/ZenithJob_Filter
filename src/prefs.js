@@ -310,6 +310,7 @@ const SCHEMA = {
       activityMonitorEnabled: true,
       activityIdleTimeoutMs: 300000,
       activityCheckIntervalMs: 5000,
+      dndDuringFocus: false,
     }),
     normalize: normalizePomodoro,
   },
@@ -635,6 +636,7 @@ function normalizePomodoro(value) {
     activityMonitorEnabled: true,
     activityIdleTimeoutMs: 300000,
     activityCheckIntervalMs: 5000,
+    dndDuringFocus: false,
   };
   if (!value || typeof value !== "object" || Array.isArray(value)) return d;
   const out = { ...d };
@@ -661,6 +663,7 @@ function normalizePomodoro(value) {
   if (Number.isInteger(value.activityCheckIntervalMs) && value.activityCheckIntervalMs >= 500 && value.activityCheckIntervalMs <= 60000) {
     out.activityCheckIntervalMs = value.activityCheckIntervalMs;
   }
+  if (typeof value.dndDuringFocus === "boolean") out.dndDuringFocus = value.dndDuringFocus;
   return out;
 }
 

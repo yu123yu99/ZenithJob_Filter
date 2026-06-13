@@ -6,6 +6,7 @@ const {
   getDisplayInsets,
   findMatchingDisplay,
   isPointInAnyWorkArea,
+  computeMergedWorkAreaLimits,
   SYNTHETIC_WORK_AREA,
 } = require("./work-area");
 const {
@@ -335,11 +336,19 @@ function createPetWindowRuntime(options = {}) {
         : getAllowEdgePinning(),
       bottomInset,
     });
+    const limits = computeMergedWorkAreaLimits(
+      getAllDisplays(),
+      getPrimaryWorkAreaSafe(),
+      x,
+      y,
+      w,
+      h
+    );
     return {
-      x: Math.max(nearest.x - mLeft, Math.min(x, nearest.x + nearest.width - w + mRight)),
+      x: Math.max(limits.minX - mLeft, Math.min(x, limits.maxX - w + mRight)),
       y: Math.max(
-        nearest.y - clampMargins.top,
-        Math.min(y, nearest.y + nearest.height - h + clampMargins.bottom)
+        limits.minY - clampMargins.top,
+        Math.min(y, limits.maxY - h + clampMargins.bottom)
       ),
     };
   }
@@ -715,6 +724,9 @@ function createPetWindowRuntime(options = {}) {
       handleMiniDisplayChange();
       return;
     }
+    const displays = getAllDisplays();
+    if (!displays || displays.length === 0) return;
+
     const current = getPetWindowBounds();
     const size = getKeepSizeAcrossDisplays()
       ? { width: current.width, height: current.height }
@@ -737,6 +749,9 @@ function createPetWindowRuntime(options = {}) {
       exitMiniMode();
       return;
     }
+    const displays = getAllDisplays();
+    if (!displays || displays.length === 0) return;
+
     const current = getPetWindowBounds();
     const size = getKeepSizeAcrossDisplays()
       ? { width: current.width, height: current.height }
@@ -750,8 +765,23 @@ function createPetWindowRuntime(options = {}) {
   function handleDisplayAdded() {
     reapplyMacVisibility();
     const win = getRenderWindow();
-    if (isLiveWindow(win) && !getMiniTransitioning() && getMiniMode()) {
+    if (!isLiveWindow(win)) return;
+    if (getMiniTransitioning()) return;
+    if (getMiniMode()) {
       handleMiniDisplayChange();
+    } else {
+      const displays = getAllDisplays();
+      if (displays && displays.length > 0) {
+        const current = getPetWindowBounds();
+        const size = getKeepSizeAcrossDisplays()
+          ? { width: current.width, height: current.height }
+          : getCurrentPixelSize();
+        const clamped = clampToScreenVisual(current.x, current.y, size.width, size.height);
+        if (clamped.x !== current.x || clamped.y !== current.y) {
+          applyPetWindowBounds({ ...clamped, width: size.width, height: size.height });
+          syncHitWin();
+        }
+      }
     }
     repositionAnchoredSurfaces();
   }

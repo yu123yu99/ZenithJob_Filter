@@ -148,6 +148,127 @@ function isValidDisplaySnapshot(value) {
   return true;
 }
 
+function computeMergedWorkAreaLimits(displays, primaryWa, x, y, w, h) {
+  const cx = x + w / 2;
+  const cy = y + h / 2;
+
+  const nearest = findNearestWorkArea(displays, primaryWa, cx, cy);
+  let mergedMinX = nearest.x;
+  let mergedMaxX = nearest.x + nearest.width;
+  let mergedMinY = nearest.y;
+  let mergedMaxY = nearest.y + nearest.height;
+
+  if (!Array.isArray(displays) || displays.length === 0) {
+    return { minX: mergedMinX, maxX: mergedMaxX, minY: mergedMinY, maxY: mergedMaxY };
+  }
+
+  // 合并 X 轴方向上与 cy 有 Y 轴重合且在 X 轴上相邻/相交的的显示器工作区
+  const overlappingX = [];
+  for (const d of displays) {
+    if (!d || !d.bounds || !d.workArea) continue;
+    const b = d.bounds;
+    // 判断显示器 Y 轴范围是否包含中心点 cy
+    if (cy >= b.y && cy <= b.y + b.height) {
+      overlappingX.push(d.workArea);
+    }
+  }
+
+  // 确保包含 nearest
+  if (!overlappingX.some(wa => wa.x === nearest.x && wa.y === nearest.y)) {
+    overlappingX.push(nearest);
+  }
+
+  // 排序并合并相邻
+  overlappingX.sort((a, b) => a.x - b.x);
+  const intervalsX = [];
+  if (overlappingX.length > 0) {
+    let cur = { min: overlappingX[0].x, max: overlappingX[0].x + overlappingX[0].width };
+    for (let i = 1; i < overlappingX.length; i++) {
+      const wa = overlappingX[i];
+      if (wa.x <= cur.max + 10) { // 10 像素相邻容差
+        cur.max = Math.max(cur.max, wa.x + wa.width);
+      } else {
+        intervalsX.push(cur);
+        cur = { min: wa.x, max: wa.x + wa.width };
+      }
+    }
+    intervalsX.push(cur);
+  }
+
+  // 找到距离 cx 最近的区间
+  let bestIntervalX = null;
+  let minDistX = Infinity;
+  for (const interval of intervalsX) {
+    if (cx >= interval.min && cx <= interval.max) {
+      bestIntervalX = interval;
+      break;
+    }
+    const dist = Math.min(Math.abs(cx - interval.min), Math.abs(cx - interval.max));
+    if (dist < minDistX) {
+      minDistX = dist;
+      bestIntervalX = interval;
+    }
+  }
+  if (bestIntervalX) {
+    mergedMinX = bestIntervalX.min;
+    mergedMaxX = bestIntervalX.max;
+  }
+
+  // 合并 Y 轴方向上与 cx 有 X 轴重合且在 Y 轴上相邻/相交的的显示器工作区
+  const overlappingY = [];
+  for (const d of displays) {
+    if (!d || !d.bounds || !d.workArea) continue;
+    const b = d.bounds;
+    // 判断显示器 X 轴范围是否包含中心点 cx
+    if (cx >= b.x && cx <= b.x + b.width) {
+      overlappingY.push(d.workArea);
+    }
+  }
+
+  // 确保包含 nearest
+  if (!overlappingY.some(wa => wa.x === nearest.x && wa.y === nearest.y)) {
+    overlappingY.push(nearest);
+  }
+
+  // 排序并合并相邻
+  overlappingY.sort((a, b) => a.y - b.y);
+  const intervalsY = [];
+  if (overlappingY.length > 0) {
+    let cur = { min: overlappingY[0].y, max: overlappingY[0].y + overlappingY[0].height };
+    for (let i = 1; i < overlappingY.length; i++) {
+      const wa = overlappingY[i];
+      if (wa.y <= cur.max + 10) { // 10 像素相邻容差
+        cur.max = Math.max(cur.max, wa.y + wa.height);
+      } else {
+        intervalsY.push(cur);
+        cur = { min: wa.y, max: wa.y + wa.height };
+      }
+    }
+    intervalsY.push(cur);
+  }
+
+  // 找到距离 cy 最近的区间
+  let bestIntervalY = null;
+  let minDistY = Infinity;
+  for (const interval of intervalsY) {
+    if (cy >= interval.min && cy <= interval.max) {
+      bestIntervalY = interval;
+      break;
+    }
+    const dist = Math.min(Math.abs(cy - interval.min), Math.abs(cy - interval.max));
+    if (dist < minDistY) {
+      minDistY = dist;
+      bestIntervalY = interval;
+    }
+  }
+  if (bestIntervalY) {
+    mergedMinY = bestIntervalY.min;
+    mergedMaxY = bestIntervalY.max;
+  }
+
+  return { minX: mergedMinX, maxX: mergedMaxX, minY: mergedMinY, maxY: mergedMaxY };
+}
+
 module.exports = {
   getDisplayInsets,
   findNearestWorkArea,
@@ -156,5 +277,6 @@ module.exports = {
   findMatchingDisplay,
   isPointInAnyWorkArea,
   isValidDisplaySnapshot,
+  computeMergedWorkAreaLimits,
   SYNTHETIC_WORK_AREA,
 };

@@ -16,7 +16,11 @@ function initPomodoroManager(ctx) {
     updateSession,
     sendToRenderer,
     sessions,
+    enableDoNotDisturb,
+    disableDoNotDisturb,
   } = ctx;
+
+  let pomoAutoDndActive = false;
 
   const pomodoroPrefs = _settingsController.get("pomodoro") || {};
   pomodoroTimer.init(_stateCtx, pomodoroPrefs);
@@ -38,6 +42,33 @@ function initPomodoroManager(ctx) {
     const currentPomodoroPrefs = _settingsController.get("pomodoro") || {};
     if (currentPomodoroPrefs.enabled) {
       virtualPet.setPomodoroState(state);
+
+      // ── 专注期间自动勿扰模式 (Auto DND during focus) ──
+      if (currentPomodoroPrefs.dndDuringFocus) {
+        if (state === "focus") {
+          if (!_stateCtx.doNotDisturb) {
+            if (typeof enableDoNotDisturb === "function") {
+              enableDoNotDisturb();
+              pomoAutoDndActive = true;
+            }
+          }
+        } else {
+          if (pomoAutoDndActive) {
+            if (typeof disableDoNotDisturb === "function") {
+              disableDoNotDisturb();
+              pomoAutoDndActive = false;
+            }
+          }
+        }
+      } else {
+        if (pomoAutoDndActive) {
+          if (typeof disableDoNotDisturb === "function") {
+            disableDoNotDisturb();
+            pomoAutoDndActive = false;
+          }
+        }
+      }
+
       if (state === "focus") {
         updateSession("pomodoro", "working", "PreToolUse", {
           agentId: "pomodoro",
@@ -201,6 +232,15 @@ function initPomodoroManager(ctx) {
     if (value) {
       pomodoroTimer.updateConfig(value);
       pomodoroActivityMonitor.updateConfig(value);
+
+      if (!value.enabled || !value.dndDuringFocus) {
+        if (pomoAutoDndActive) {
+          if (typeof disableDoNotDisturb === "function") {
+            disableDoNotDisturb();
+            pomoAutoDndActive = false;
+          }
+        }
+      }
 
       if (!value.enabled) {
         if (sessions.has("pomodoro")) {

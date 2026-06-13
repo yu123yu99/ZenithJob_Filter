@@ -14,6 +14,7 @@ const {
   findMatchingDisplay,
   isPointInAnyWorkArea,
   isValidDisplaySnapshot,
+  computeMergedWorkAreaLimits,
   SYNTHETIC_WORK_AREA,
 } = require("../src/work-area");
 
@@ -314,3 +315,76 @@ describe("isValidDisplaySnapshot", () => {
     );
   });
 });
+
+describe("computeMergedWorkAreaLimits", () => {
+  const display = (x, y, w, h) => ({
+    bounds: { x, y, width: w, height: h },
+    workArea: { x, y, width: w, height: h }
+  });
+
+  it("returns nearest display workArea bounds when displays is empty or single", () => {
+    const primary = { x: 0, y: 0, width: 1920, height: 1080 };
+    const limits = computeMergedWorkAreaLimits([], primary, 100, 100, 200, 200);
+    assert.deepStrictEqual(limits, { minX: 0, maxX: 1920, minY: 0, maxY: 1080 });
+
+    const singleDisplay = [display(0, 0, 1920, 1080)];
+    const limitsSingle = computeMergedWorkAreaLimits(singleDisplay, null, 100, 100, 200, 200);
+    assert.deepStrictEqual(limitsSingle, { minX: 0, maxX: 1920, minY: 0, maxY: 1080 });
+  });
+
+  it("merges adjacent side-by-side displays on X-axis when pet Y overlaps both", () => {
+    const displays = [
+      display(0, 0, 1920, 1080),
+      display(1920, 0, 1920, 1080)
+    ];
+    // Pet center cy = 500 overlaps both displays' Y-span (0..1080)
+    // Pet center cx = 1850 is close to the seam. Width=200, Height=200
+    const limits = computeMergedWorkAreaLimits(displays, null, 1750, 400, 200, 200);
+    assert.deepStrictEqual(limits, {
+      minX: 0,
+      maxX: 3840,
+      minY: 0,
+      maxY: 1080
+    });
+  });
+
+  it("does NOT merge side-by-side displays that are not adjacent (separated by gap)", () => {
+    const displays = [
+      display(0, 0, 1920, 1080),
+      display(2500, 0, 1920, 1080) // 580px gap
+    ];
+    // Pet on left display (cx = 1000)
+    const limitsLeft = computeMergedWorkAreaLimits(displays, null, 900, 400, 200, 200);
+    assert.deepStrictEqual(limitsLeft, {
+      minX: 0,
+      maxX: 1920,
+      minY: 0,
+      maxY: 1080
+    });
+
+    // Pet on right display (cx = 3000)
+    const limitsRight = computeMergedWorkAreaLimits(displays, null, 2900, 400, 200, 200);
+    assert.deepStrictEqual(limitsRight, {
+      minX: 2500,
+      maxX: 4420,
+      minY: 0,
+      maxY: 1080
+    });
+  });
+
+  it("merges adjacent vertically stacked displays on Y-axis when pet X overlaps both", () => {
+    const displays = [
+      display(0, 0, 1920, 1080),
+      display(0, 1080, 1920, 1080)
+    ];
+    // Pet overlaps X-span (0..1920) of both
+    const limits = computeMergedWorkAreaLimits(displays, null, 400, 980, 200, 200);
+    assert.deepStrictEqual(limits, {
+      minX: 0,
+      maxX: 1920,
+      minY: 0,
+      maxY: 2160
+    });
+  });
+});
+

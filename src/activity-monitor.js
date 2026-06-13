@@ -53,6 +53,30 @@ class ActivityMonitor {
         this.timer.start();
       }
     }
+
+    // ── 检查是否在番茄钟休息期间疯狂写代码 ──
+    if (this.timer && (this.timer.state === "shortBreak" || this.timer.state === "longBreak")) {
+      const now = Date.now();
+      if (!this._lastBreakWarningAt || now - this._lastBreakWarningAt > 30000) {
+        if (!this._breakActivityCount) this._breakActivityCount = 0;
+        if (!this._lastBreakActivityAt || now - this._lastBreakActivityAt > 2000) {
+          this._lastBreakActivityAt = now;
+          this._breakActivityCount++;
+        }
+        if (this._breakActivityCount >= 5) {
+          this._breakActivityCount = 0;
+          this._lastBreakWarningAt = now;
+          if (this.ctx && typeof this.ctx.sendToRenderer === "function" && typeof this.ctx.translate === "function") {
+            const lines = this.ctx.translate("pomodoroBreakActiveWarningSpeech") || "主人，现在是休息时间哦！别再敲键盘啦，起来活动活动吧~|说好要休息的，怎么还在写代码？听我的，喝口水放松下！|休息时间就要好好休息！不许偷偷工作啦~";
+            const lineArr = lines.split("|").filter(Boolean);
+            const line = lineArr[Math.floor(Math.random() * lineArr.length)];
+            this.ctx.sendToRenderer("show-speech", { text: line, action: "annoyed" });
+          }
+        }
+      }
+    } else {
+      this._breakActivityCount = 0;
+    }
   }
 
   checkActivity() {

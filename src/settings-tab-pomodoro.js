@@ -66,6 +66,10 @@
         key: "soundEnabled",
         labelKey: "rowPomodoroSound",
       }),
+      buildPomodoroSwitchRow({
+        key: "dndDuringFocus",
+        labelKey: "rowPomodoroDndDuringFocus",
+      }),
     ]));
 
     // 构建活动监控配置区块

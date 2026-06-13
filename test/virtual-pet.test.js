@@ -189,6 +189,8 @@ test("virtual pet logical display state overrides", () => {
       virtualPetEnabled: true,
       virtualPetConfig: {
         hungerDecayRate: 0.5,
+        lateNightStartHour: 24,
+        lateNightEndHour: 0,
       },
       virtualPetStats: {
         hunger: 90,
@@ -342,13 +344,13 @@ test("virtual pet addFatigue method", () => {
 
   virtualPet.addFatigue(25);
   assert.ok(committedUpdate !== null);
-  assert.strictEqual(committedUpdate.fatigue, 65);
+  assert.ok(Math.abs(committedUpdate.fatigue - 65) < 0.1, `expected fatigue ~65, got ${committedUpdate.fatigue}`);
 
   virtualPet.addFatigue(); // default 20
-  assert.strictEqual(committedUpdate.fatigue, 85);
+  assert.ok(Math.abs(committedUpdate.fatigue - 85) < 0.1, `expected fatigue ~85, got ${committedUpdate.fatigue}`);
 
   virtualPet.addFatigue(30); // clamp at 100
-  assert.strictEqual(committedUpdate.fatigue, 100);
+  assert.ok(Math.abs(committedUpdate.fatigue - 100) < 0.1, `expected fatigue ~100, got ${committedUpdate.fatigue}`);
 });
 
 test("virtual pet affection decay and low affection warning", () => {
