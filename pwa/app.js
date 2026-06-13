@@ -558,6 +558,7 @@
 
       this._bindNav();
       this._bindConnection();
+      this._bindPetActions();
       this.renderer.startStaleCleanup();
 
       if ("serviceWorker" in navigator) navigator.serviceWorker.register("/mobile/sw.js").catch(function() {});
@@ -593,6 +594,7 @@
         t.classList.toggle("active", t.getAttribute("data-tab") === tabId);
       });
       document.getElementById("page-sessions").classList.toggle("hidden", tabId !== "sessions");
+      document.getElementById("page-pet").classList.toggle("hidden", tabId !== "pet");
       document.getElementById("page-settings").classList.toggle("hidden", tabId !== "settings");
       if (tabId === "settings") {
         this._renderSettings();
@@ -615,6 +617,7 @@
         else if (msg.type === "state") { self.renderer.updateState(msg.sessionId, msg.data); self.notifier.onStateChange(msg.sessionId, msg.data); }
         else if (msg.type === "session_deleted") { self.renderer.removeSession(msg.sessionId); }
         else if (msg.type === "tool_output") { var sid = msg.sessionId; var session = self.renderer.sessions.get(sid); if (session) { session.lastOutput = { toolName: msg.data.toolName, output: (msg.data.output || "").substring(0, 200), at: msg.timestamp || Date.now() }; self.renderer.render(); } }
+        else if (msg.type === "pet_stats") { self._updatePetStats(msg.pet); }
       };
     }
 
@@ -625,6 +628,77 @@
       dot.className = "connection-dot " + config.dot;
       text.textContent = state === "disconnected" ? "" : config.text;
       text.className = "connection-text" + (state === "connected" ? " connected" : "");
+    }
+
+    _bindPetActions() {
+      var self = this;
+      var actions = ["feed", "pet", "game-coin", "game-dice", "game-rps"];
+      actions.forEach(function(act) {
+        var btn = document.getElementById("btn-" + act);
+        if (btn) {
+          btn.addEventListener("click", function() {
+            var actionName = act;
+            if (act === "game-coin") actionName = "coin";
+            else if (act === "game-dice") actionName = "dice";
+            else if (act === "game-rps") actionName = "rps";
+            
+            self.connection.send({
+              type: "interact",
+              action: actionName
+            });
+            
+            var labels = {
+              feed: "投喂了美味的食物 🍖",
+              pet: "摸了摸它，好舒服 👋",
+              "game-coin": "抛起了幸运硬币 🪙",
+              "game-dice": "摇晃着骰子杯 🎲",
+              "game-rps": "准备出拳！ ✊"
+            };
+            showToast(labels[act] || "发出互动请求", "success");
+          });
+        }
+      });
+    }
+
+    _updatePetStats(pet) {
+      if (!pet) return;
+      var hungerPercent = Math.max(0, Math.min(100, Math.round(100 - pet.hunger)));
+      var valHunger = document.getElementById("val-hunger");
+      var barHunger = document.getElementById("bar-hunger");
+      if (valHunger) valHunger.textContent = hungerPercent + "%";
+      if (barHunger) barHunger.style.width = hungerPercent + "%";
+
+      var valAffection = document.getElementById("val-affection");
+      var barAffection = document.getElementById("bar-affection");
+      var affectionPercent = Math.max(0, Math.min(100, Math.round(pet.affection)));
+      if (valAffection) valAffection.textContent = affectionPercent + "%";
+      if (barAffection) barAffection.style.width = affectionPercent + "%";
+
+      var valFatigue = document.getElementById("val-fatigue");
+      var barFatigue = document.getElementById("bar-fatigue");
+      var energyPercent = Math.max(0, Math.min(100, Math.round(100 - pet.fatigue)));
+      if (valFatigue) valFatigue.textContent = energyPercent + "%";
+      if (barFatigue) barFatigue.style.width = energyPercent + "%";
+
+      var badge = document.getElementById("pet-state-badge");
+      var glow = document.getElementById("pet-glow");
+      if (badge) {
+        var stateMap = {
+          idle: "空闲中",
+          thinking: "思考中",
+          working: "工作中",
+          sleeping: "熟睡中",
+          dozing: "打盹中",
+          hungry: "肚子饿",
+          exhausted: "累瘫了"
+        };
+        var label = stateMap[pet.logicalState] || pet.logicalState || "空闲中";
+        badge.textContent = label;
+        badge.className = "pet-badge " + pet.logicalState;
+      }
+      if (glow) {
+        glow.className = "pet-status-glow glow-" + pet.logicalState;
+      }
     }
 
   }

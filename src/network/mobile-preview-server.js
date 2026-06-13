@@ -83,6 +83,45 @@ function initMobilePreviewServer(ctx) {
   let activePort = null;
   let heartbeatTimer = null;
   let closed = false;
+  let petStatsTimer = null;
+
+  function getPetStatsPayload() {
+    if (!ctx.virtualPet) return null;
+    const stats = ctx.virtualPet.getStats();
+    const config = ctx.virtualPet.getConfig();
+    const logicalState = ctx.virtualPet.getLogicalState("idle");
+    return {
+      hunger: stats.hunger,
+      fatigue: stats.fatigue,
+      affection: stats.affection,
+      logicalState: logicalState || "idle",
+      config: {
+        sadLetterAffectionThreshold: config.sadLetterAffectionThreshold,
+        starveThreshold: config.starveThreshold,
+      }
+    };
+  }
+
+  function broadcastPetStats() {
+    const payload = getPetStatsPayload();
+    if (payload) {
+      broadcast(buildMessage("pet_stats", { pet: payload }));
+    }
+  }
+
+  function startPetStatsBroadcast() {
+    if (petStatsTimer) return;
+    petStatsTimer = setInterval(() => {
+      broadcastPetStats();
+    }, 10000);
+  }
+
+  function stopPetStatsBroadcast() {
+    if (petStatsTimer) {
+      clearInterval(petStatsTimer);
+      petStatsTimer = null;
+    }
+  }
 
   // ── HTTP server (serves PWA + WebSocket upgrade) ──
 
@@ -166,9 +205,15 @@ function initMobilePreviewServer(ctx) {
         const snapshot = {};
         for (const [sid, data] of sessionCache) snapshot[sid] = data;
         ws.send(buildMessage("snapshot", { sessions: snapshot }));
+
+        const petPayload = getPetStatsPayload();
+        if (petPayload) {
+          ws.send(buildMessage("pet_stats", { pet: petPayload }));
+        }
       } catch {}
 
       startHeartbeat();
+      startPetStatsBroadcast();
       ws.isAlive = true;
       ws.on("pong", () => {
         ws.isAlive = true;
@@ -182,15 +227,34 @@ function initMobilePreviewServer(ctx) {
         if (!meta) return;
         const now = Date.now();
         if (now - meta.windowStart > RATE_WINDOW_MS) { meta.messageCount = 0; meta.windowStart = now; }
-      if (++meta.messageCount > RATE_MAX) { ws.close(1008, "Rate limit"); return; }
-      // M1: read-only — ignore all client messages (rate-limit still applies above)
-    });
+        if (++meta.messageCount > RATE_MAX) { ws.close(1008, "Rate limit"); return; }
+        try {
+          const msg = JSON.parse(data);
+          if (msg && msg.type === "interact" && typeof msg.action === "string") {
+            const action = msg.action;
+            if (action === "feed" || action === "pet") {
+              if (typeof ctx.handlePetAction === "function") {
+                ctx.handlePetAction(action);
+                broadcastPetStats();
+              }
+            } else if (action === "dice" || action === "coin" || action === "rps") {
+              if (typeof ctx.handlePetGame === "function") {
+                ctx.handlePetGame(action);
+                broadcastPetStats();
+              }
+            }
+          }
+        } catch {}
+      });
 
-    ws.on("close", () => {
-      clients.delete(ws);
-      clientMeta.delete(ws);
-      if (clients.size === 0) stopHeartbeat();
-    });
+      ws.on("close", () => {
+        clients.delete(ws);
+        clientMeta.delete(ws);
+        if (clients.size === 0) {
+          stopHeartbeat();
+          stopPetStatsBroadcast();
+        }
+      });
     ws.on("error", () => { clients.delete(ws); clientMeta.delete(ws); });
   });
   }
@@ -326,6 +390,7 @@ function initMobilePreviewServer(ctx) {
     closed = true;
     sessionCache.clear();
     stopHeartbeat();
+    stopPetStatsBroadcast();
     for (const c of clients) { try { c.close(1001, "Server shutting down"); } catch {} }
     clients.clear();
     clientMeta.clear();

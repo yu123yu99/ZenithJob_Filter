@@ -337,3 +337,198 @@ body { display: flex; flex-direction: column; height: 100%; }
 ::-webkit-scrollbar { width: 4px; }
 ::-webkit-scrollbar-track { background: transparent; }
 ::-webkit-scrollbar-thumb { background: var(--scroll-thumb); border-radius: 2px; }
+
+/* === Pet Interact Page === */
+#page-pet {
+  padding: 0 14px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.pet-status-card {
+  background: var(--card);
+  border: 1px solid var(--card-border);
+  border-radius: var(--radius);
+  padding: 20px;
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
+  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.4);
+  position: relative;
+  overflow: hidden;
+  transition: all 0.3s ease;
+}
+
+.pet-header {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  margin-bottom: 20px;
+}
+
+.pet-avatar-wrapper {
+  position: relative;
+  width: 64px;
+  height: 64px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+.pet-avatar {
+  width: 38px;
+  height: 38px;
+  color: var(--text);
+  z-index: 2;
+}
+
+.pet-status-glow {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+  z-index: 1;
+  opacity: 0.15;
+  filter: blur(8px);
+  transition: all 0.5s ease;
+  background: var(--accent);
+}
+
+.pet-status-glow.glow-thinking { background: var(--blue); }
+.pet-status-glow.glow-working { background: var(--green); }
+.pet-status-glow.glow-sleeping { background: var(--purple); }
+.pet-status-glow.glow-dozing { background: var(--purple); }
+.pet-status-glow.glow-hungry { background: var(--orange); }
+.pet-status-glow.glow-exhausted { background: var(--red); }
+.pet-status-glow.glow-idle { background: var(--accent); }
+
+.pet-title-info {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+#pet-name {
+  font-size: 18px;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.pet-badge {
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.4px;
+  padding: 3px 8px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--badge-border);
+  background: var(--badge-bg);
+  color: var(--muted);
+  width: fit-content;
+}
+
+.pet-stats-container {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.stat-row {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.stat-label {
+  display: flex;
+  justify-content: space-between;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--muted);
+}
+
+.stat-value {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.stat-bar-bg {
+  height: 6px;
+  background: rgba(255, 255, 255, 0.05);
+  border-radius: 3px;
+  overflow: hidden;
+}
+
+.stat-bar {
+  height: 100%;
+  border-radius: 3px;
+  transition: width 0.5s cubic-bezier(0.1, 1, 0.1, 1);
+}
+
+#bar-hunger {
+  background: linear-gradient(90deg, #f97316, #f59e0b);
+  box-shadow: 0 0 8px rgba(249, 115, 22, 0.3);
+}
+
+#bar-affection {
+  background: linear-gradient(90deg, #ec4899, #d946ef);
+  box-shadow: 0 0 8px rgba(236, 72, 153, 0.3);
+}
+
+#bar-fatigue {
+  background: linear-gradient(90deg, #3b82f6, #06b6d4);
+  box-shadow: 0 0 8px rgba(59, 130, 246, 0.3);
+}
+
+.pet-actions-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 10px;
+}
+
+.action-btn {
+  background: var(--card);
+  border: 1px solid var(--card-border);
+  border-radius: var(--radius);
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  cursor: pointer;
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  transition: all 0.2s cubic-bezier(0.34, 1.56, 0.64, 1);
+  color: var(--text);
+  outline: none;
+}
+
+.action-btn:active {
+  transform: scale(0.95);
+  background: rgba(255, 255, 255, 0.03);
+  border-color: rgba(255, 255, 255, 0.15);
+  box-shadow: 0 0 12px rgba(255, 255, 255, 0.05);
+}
+
+.btn-icon {
+  font-size: 22px;
+}
+
+.btn-text {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+#btn-game-rps {
+  grid-column: span 2;
+  flex-direction: row;
+  gap: 12px;
+}

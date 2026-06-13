@@ -1654,6 +1654,9 @@ if (_settingsController.get("mobilePreviewEnabled") === true) {
     sessions,
     getSettingsSnapshot: () => _settingsController.getSnapshot(),
     isEnabled: () => _settingsController.get("mobilePreviewEnabled") === true,
+    virtualPet,
+    handlePetAction: (action) => handlePetAction(action),
+    handlePetGame: (gameType) => handlePetGame(gameType),
   });
 }
 
@@ -2916,6 +2919,9 @@ _settingsController.subscribeKey("mobilePreviewEnabled", async (enabled) => {
         sessions,
         getSettingsSnapshot: () => _settingsController.getSnapshot(),
         isEnabled: () => _settingsController.get("mobilePreviewEnabled") === true,
+        virtualPet,
+        handlePetAction: (action) => handlePetAction(action),
+        handlePetGame: (gameType) => handlePetGame(gameType),
       });
     }
     await _lanWss.start();

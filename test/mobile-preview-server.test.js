@@ -107,10 +107,24 @@ describe("Mobile Preview Server", () => {
     });
   }
 
+  const petStats = { hunger: 20, fatigue: 0, affection: 50, lastUpdateAt: Date.now() };
+  const petConfig = { sadLetterAffectionThreshold: 10, starveThreshold: 95 };
+  const petActions = [];
+  const petGames = [];
+
+  const mockVirtualPet = {
+    getStats: () => petStats,
+    getConfig: () => petConfig,
+    getLogicalState: () => "idle"
+  };
+
   before(async () => {
     server = initMobilePreviewServer({
       sessions,
       getPendingPermissions: () => pendingPermissions,
+      virtualPet: mockVirtualPet,
+      handlePetAction: (action) => petActions.push(action),
+      handlePetGame: (gameType) => petGames.push(gameType),
     });
     port = await server.start();
     token = server.getToken();
@@ -120,6 +134,8 @@ describe("Mobile Preview Server", () => {
     server.cleanup();
     sessions.clear();
     pendingPermissions = [];
+    petActions.length = 0;
+    petGames.length = 0;
   });
 
   it("protocol version is v1", () => {
@@ -286,6 +302,43 @@ describe("Mobile Preview Server", () => {
     const delMsg = await client.waitFor("session_deleted");
     assert.strictEqual(delMsg.version, "v1");
     assert.strictEqual(delMsg.sessionId, "s1");
+
+    client.close();
+    await new Promise((r) => setTimeout(r, 100));
+  });
+
+  it("connects and receives pet_stats", async () => {
+    const client = connectClient(port, token);
+    await waitForOpen(client.ws);
+    const petStatsMsg = await client.waitFor("pet_stats");
+
+    assert.strictEqual(petStatsMsg.version, "v1");
+    assert.ok(petStatsMsg.pet);
+    assert.strictEqual(petStatsMsg.pet.hunger, 20);
+    assert.strictEqual(petStatsMsg.pet.affection, 50);
+    assert.strictEqual(petStatsMsg.pet.logicalState, "idle");
+
+    client.close();
+    await new Promise((r) => setTimeout(r, 100));
+  });
+
+  it("processes interact messages from client", async () => {
+    const client = connectClient(port, token);
+    await waitForOpen(client.ws);
+    await client.waitFor("snapshot");
+
+    petActions.length = 0;
+    petGames.length = 0;
+
+    // 发送 feed
+    client.ws.send(JSON.stringify({ type: "interact", action: "feed" }));
+    await new Promise((r) => setTimeout(r, 100));
+    assert.deepStrictEqual(petActions, ["feed"]);
+
+    // 发送 coin 游戏
+    client.ws.send(JSON.stringify({ type: "interact", action: "coin" }));
+    await new Promise((r) => setTimeout(r, 100));
+    assert.deepStrictEqual(petGames, ["coin"]);
 
     client.close();
     await new Promise((r) => setTimeout(r, 100));
