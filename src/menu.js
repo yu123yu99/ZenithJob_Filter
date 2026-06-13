@@ -201,6 +201,14 @@ module.exports = function initMenu(ctx) {
               }
             },
           },
+          {
+            label: t("gameCoin") || "🪙 Coin Flip",
+            click: () => {
+              if (typeof ctx.handlePetGame === "function") {
+                ctx.handlePetGame("coin");
+              }
+            },
+          },
         ],
       },
       buildMiniModeMenuItem(),
@@ -493,6 +501,14 @@ module.exports = function initMenu(ctx) {
             click: () => {
               if (typeof ctx.handlePetGame === "function") {
                 ctx.handlePetGame("rps");
+              }
+            },
+          },
+          {
+            label: t("gameCoin") || "🪙 Coin Flip",
+            click: () => {
+              if (typeof ctx.handlePetGame === "function") {
+                ctx.handlePetGame("coin");
               }
             },
           },

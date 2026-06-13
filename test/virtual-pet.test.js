@@ -635,6 +635,17 @@ test("virtual pet play game interactions (dice/rps)", () => {
   assert.ok(rpsRes.text.includes("gameRpsRoll"));
   assert.ok(["attention", "annoyed", "double"].includes(rpsRes.reaction));
   assert.notStrictEqual(stats.affection, 50);
+
+  // Reset stats
+  stats.affection = 50;
+  stats.fatigue = 50;
+
+  // Play Coin Flip
+  const coinRes = virtualPet.playGame("coin");
+  assert.ok(coinRes);
+  assert.ok(coinRes.text.includes("gameCoinFlip") || coinRes.text.includes("硬币"));
+  assert.ok(["attention", "annoyed", "double"].includes(coinRes.reaction));
+  assert.notStrictEqual(stats.affection, 50);
 });
 
 test("virtual pet respects custom parameters from config", () => {

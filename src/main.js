@@ -18,6 +18,13 @@ const {
 const { registerSettingsIpc } = require("./settings-ipc");
 const createSettingsEffectRouter = require("./settings-effect-router");
 const { registerSessionIpc } = require("./session-ipc");
+const { buildCompanionSnapshot } = require("./dashboard-companion-main");
+const {
+  getDateKey: getDashboardTaskDateKey,
+  isDateKey: isDashboardTaskDateKey,
+  normalizeDailyTasks,
+  normalizeTaskList,
+} = require("./dashboard-tasks");
 const { registerPetInteractionIpc } = require("./pet-interaction-ipc");
 const { launchClaudeSession } = require("./launch-claude");
 const { dialog: electronDialog } = require("electron");
@@ -323,6 +330,41 @@ const translate = createTranslator(() => lang);
 function getDashboardI18nPayload() {
   const dict = i18n[lang] || i18n.en;
   return { lang, translations: { ...dict } };
+}
+
+function getDashboardTasksPayload(date = getDashboardTaskDateKey()) {
+  const dailyTasks = normalizeDailyTasks(_settingsController.get("dailyTasks") || {});
+  return {
+    status: "ok",
+    date,
+    tasks: normalizeTaskList(dailyTasks[date] || []),
+  };
+}
+
+function saveDashboardTasks(payload = {}) {
+  const date = payload && typeof payload.date === "string" && payload.date
+    ? payload.date
+    : getDashboardTaskDateKey();
+  if (!isDashboardTaskDateKey(date)) {
+    return { status: "error", message: "dashboard tasks date must be YYYY-MM-DD" };
+  }
+  const tasks = normalizeTaskList(payload && payload.tasks);
+  const nextDailyTasks = normalizeDailyTasks(_settingsController.get("dailyTasks") || {});
+  if (tasks.length) {
+    nextDailyTasks[date] = tasks;
+  } else {
+    delete nextDailyTasks[date];
+  }
+  const result = _settingsController.applyUpdate("dailyTasks", nextDailyTasks);
+  const response = { status: "ok", date, tasks };
+  if (result && typeof result.then === "function") {
+    return result.then((resolved) => {
+      if (!resolved || resolved.status !== "ok") return resolved;
+      return response;
+    });
+  }
+  if (!result || result.status !== "ok") return result;
+  return response;
 }
 
 // First-run import of system-backed settings into prefs. The actual truth for
@@ -3127,6 +3169,14 @@ registerSessionIpc({
   handlePetAction: (action) => handlePetAction(action),
   getMoodHistory: () => _settingsController.get("moodHistory") || {},
   getPomodoroHistory: () => _settingsController.get("pomodoroHistory") || {},
+  getCompanionSnapshot: () => buildCompanionSnapshot({
+    getSettingsSnapshot: () => _settingsController.getSnapshot(),
+    getPomodoroStatus: () => pomodoroTimer.getStatus(),
+    getActiveTheme: () => getActiveTheme(),
+    getThemeInfo: (themeId) => themeRuntime ? themeRuntime.getThemeInfo(themeId) : null,
+  }),
+  getTasks: () => getDashboardTasksPayload(),
+  saveTasks: (payload) => saveDashboardTasks(payload),
   submitMood: (mood) => {
     const res = _settingsController.applyUpdate("moodHistory", mood);
     const today = (() => {

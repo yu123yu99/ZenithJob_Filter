@@ -40,6 +40,30 @@ const config = {
       integer: true,
       min: 0,
     }),
+    healthSampleIntervalMs: readNumber("CLAWD_HEALTH_SAMPLE_INTERVAL_MS", 5000, {
+      integer: true,
+      min: 1000,
+    }),
+    cpuConsecutiveHighLimit: readNumber("CLAWD_CPU_CONSECUTIVE_HIGH_LIMIT", 2, {
+      integer: true,
+      min: 1,
+    }),
+    memoryHighThreshold: readNumber("CLAWD_MEMORY_HIGH_THRESHOLD", 0.90, {
+      min: 0,
+      max: 1,
+    }),
+    memoryHintTtlMs: readNumber("CLAWD_MEMORY_HINT_TTL_MS", 20000, {
+      integer: true,
+      min: 0,
+    }),
+    aiSpeechProbability: readNumber("CLAWD_AI_SPEECH_PROBABILITY", 0.4, {
+      min: 0,
+      max: 1,
+    }),
+    aiToolSpeechProbability: readNumber("CLAWD_AI_TOOL_SPEECH_PROBABILITY", 0.4, {
+      min: 0,
+      max: 1,
+    }),
   },
   clipboard: {
     pollIntervalMs: readNumber("CLAWD_CLIPBOARD_POLL_INTERVAL_MS", 2000, {

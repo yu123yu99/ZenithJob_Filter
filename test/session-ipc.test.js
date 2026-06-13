@@ -93,6 +93,25 @@ function createHarness(overrides = {}) {
       calls.push(["markMailboxRead", id]);
       return [{ id, read: true }];
     }),
+    getCompanionSnapshot: overrides.getCompanionSnapshot || (() => {
+      calls.push(["getCompanionSnapshot"]);
+      return {
+        status: "ok",
+        pet: { enabled: true, mood: "happy" },
+      };
+    }),
+    getTasks: overrides.getTasks || (() => {
+      calls.push(["getTasks"]);
+      return {
+        status: "ok",
+        date: "2026-06-08",
+        tasks: [{ id: "task-1", text: "Plan", completed: false }],
+      };
+    }),
+    saveTasks: overrides.saveTasks || ((payload) => {
+      calls.push(["saveTasks", payload]);
+      return { status: "ok", saved: payload.tasks.length };
+    }),
   });
   return { ipcMain, runtime, calls };
 }
@@ -101,13 +120,16 @@ test("session IPC registers owned channels and disposes them", () => {
   const { ipcMain, runtime } = createHarness();
 
   assert.deepStrictEqual([...ipcMain.handlers.keys()].sort(), [
+    "dashboard:get-companion-snapshot",
     "dashboard:get-i18n",
     "dashboard:get-mailbox",
     "dashboard:get-mood-history",
     "dashboard:get-pomo-history",
     "dashboard:get-snapshot",
+    "dashboard:get-tasks",
     "dashboard:hide-session",
     "dashboard:mark-mailbox-read",
+    "dashboard:save-tasks",
     "dashboard:set-session-alias",
     "dashboard:submit-mood",
     "session-hud:get-i18n",
@@ -298,4 +320,76 @@ test("session IPC delegates mailbox actions", async () => {
     ["getMailbox"],
     ["markMailboxRead", "letter1"],
   ]);
+});
+
+test("session IPC delegates the companion center snapshot", async () => {
+  const { ipcMain, calls } = createHarness();
+
+  assert.deepStrictEqual(await ipcMain.invoke("dashboard:get-companion-snapshot"), {
+    status: "ok",
+    pet: { enabled: true, mood: "happy" },
+  });
+  assert.deepStrictEqual(calls, [["getCompanionSnapshot"]]);
+});
+
+test("session IPC delegates dashboard task persistence", async () => {
+  const { ipcMain, calls } = createHarness();
+  const payload = {
+    date: "2026-06-08",
+    tasks: [{ id: "task-1", text: "Plan", completed: true, createdAt: 1, completedAt: 2 }],
+  };
+
+  assert.deepStrictEqual(await ipcMain.invoke("dashboard:get-tasks"), {
+    status: "ok",
+    date: "2026-06-08",
+    tasks: [{ id: "task-1", text: "Plan", completed: false }],
+  });
+  assert.deepStrictEqual(await ipcMain.invoke("dashboard:save-tasks", payload), {
+    status: "ok",
+    saved: 1,
+  });
+  assert.deepStrictEqual(calls, [
+    ["getTasks"],
+    ["saveTasks", payload],
+  ]);
+});
+
+test("dashboard companion center is wired through preload, renderer, and i18n", () => {
+  const dashboardHtml = fs.readFileSync(path.join(__dirname, "..", "src", "dashboard.html"), "utf8");
+  const rendererSrc = fs.readFileSync(path.join(__dirname, "..", "src", "dashboard-renderer.js"), "utf8");
+  const preloadSource = fs.readFileSync(path.join(__dirname, "..", "src", "preload-dashboard.js"), "utf8");
+  const i18nSrc = fs.readFileSync(path.join(__dirname, "..", "src", "i18n.js"), "utf8");
+
+  assert.match(dashboardHtml, /id="companion-center"/);
+  assert.match(dashboardHtml, /id="companion-pet-card"/);
+  assert.match(dashboardHtml, /id="companion-rhythm-card"/);
+  assert.match(dashboardHtml, /id="companion-appearance-card"/);
+
+  assert.match(preloadSource, /getCompanionSnapshot:\s*\(\)\s*=>\s*ipcRenderer\.invoke\("dashboard:get-companion-snapshot"\)/);
+  assert.match(rendererSrc, /syncCompanionCenter/);
+  assert.match(rendererSrc, /renderCompanionSnapshot/);
+  assert.match(rendererSrc, /getCompanionSnapshot\(\)/);
+
+  for (const key of [
+    "dashboardCompanionTitle",
+    "dashboardCompanionPetTitle",
+    "dashboardCompanionRhythmTitle",
+    "dashboardCompanionAppearanceTitle",
+  ]) {
+    const matches = i18nSrc.match(new RegExp(`\\b${key}:`, "g"));
+    assert.ok(matches && matches.length >= 5,
+      `${key} should appear in all 5 language tables (saw ${matches ? matches.length : 0})`);
+  }
+});
+
+test("dashboard tasks use IPC-backed persistence instead of browser localStorage", () => {
+  const rendererSrc = fs.readFileSync(path.join(__dirname, "..", "src", "dashboard-renderer.js"), "utf8");
+  const preloadSource = fs.readFileSync(path.join(__dirname, "..", "src", "preload-dashboard.js"), "utf8");
+
+  assert.match(preloadSource, /getTasks:\s*\(\)\s*=>\s*ipcRenderer\.invoke\("dashboard:get-tasks"\)/);
+  assert.match(preloadSource, /saveTasks:\s*\(payload\)\s*=>\s*ipcRenderer\.invoke\("dashboard:save-tasks", payload\)/);
+  assert.match(rendererSrc, /syncTasks/);
+  assert.match(rendererSrc, /persistTasks/);
+  assert.doesNotMatch(rendererSrc, /localStorage\.getItem\("clawd_tasks"\)/);
+  assert.doesNotMatch(rendererSrc, /localStorage\.setItem\("clawd_tasks"/);
 });

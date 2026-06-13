@@ -35,8 +35,10 @@ function createPetRuntime(options) {
   });
 
   let updateTimer = null;
+  let healthTimer = null;
   let clipboardWatcher = null;
   let unsubscribeVirtualPetConfig = null;
+  let consecutiveCpuHighCount = 0;
 
   function showCpuHighSpeech() {
     const prefs = settingsController.getSnapshot();
@@ -56,14 +58,54 @@ function createPetRuntime(options) {
     }
   }
 
+  function showMemoryLowSpeech() {
+    const prefs = settingsController.getSnapshot();
+    if (!prefs || !prefs.virtualPetEnabled) return;
+    if (!REACTIVE_STATES.has(state.getCurrentState())) return;
+    const line = pickLine(
+      translate("petMemoryLowLines"),
+      "内存要爆啦！快关掉一些浏览器标签页！|脑容量不足！我的内存快被吃光了喵…|系统内存吃紧，快救救孩子！",
+      random
+    );
+    if (line) {
+      sendToRenderer("show-speech", {
+        text: line,
+        action: "exhausted",
+        isWarning: true,
+      });
+    }
+  }
+
   function updateSystemHints() {
     try {
       const cpuUsage = cpuSampler.sample();
       if (cpuUsage !== null) {
-        const previousHints = virtualPet.getSystemHints();
         const isCpuHigh = cpuUsage > config.cpuHighThreshold;
-        virtualPet.injectSystemHint("cpuHigh", isCpuHigh, config.cpuHintTtlMs);
-        if (isCpuHigh && !previousHints.cpuHigh) showCpuHighSpeech();
+        if (isCpuHigh) {
+          consecutiveCpuHighCount++;
+        } else {
+          consecutiveCpuHighCount = 0;
+        }
+
+        const previousHints = virtualPet.getSystemHints();
+        const shouldTriggerCpuHigh = consecutiveCpuHighCount >= (config.cpuConsecutiveHighLimit || 2);
+        virtualPet.injectSystemHint("cpuHigh", shouldTriggerCpuHigh, config.cpuHintTtlMs);
+        if (shouldTriggerCpuHigh && !previousHints.cpuHigh) {
+          showCpuHighSpeech();
+        }
+      }
+    } catch {}
+
+    try {
+      const totalMem = os.totalmem();
+      const freeMem = os.freemem();
+      const usedMemRatio = 1 - freeMem / totalMem;
+      const isMemoryLow = usedMemRatio > (config.memoryHighThreshold || 0.90) || freeMem < (1.5 * 1024 * 1024 * 1024);
+
+      const previousHints = virtualPet.getSystemHints();
+      virtualPet.injectSystemHint("memoryLow", isMemoryLow, config.memoryHintTtlMs || 20000);
+      if (isMemoryLow && !previousHints.memoryLow) {
+        showMemoryLowSpeech();
       }
     } catch {}
 
@@ -101,7 +143,6 @@ function createPetRuntime(options) {
 
   function tick() {
     virtualPet.update();
-    updateSystemHints();
     updateLogicalState();
   }
 
@@ -153,12 +194,17 @@ function createPetRuntime(options) {
       log,
     });
     updateTimer = setIntervalFn(tick, config.updateIntervalMs);
+    healthTimer = setIntervalFn(updateSystemHints, config.healthSampleIntervalMs || 5000);
   }
 
   function stop() {
     if (updateTimer) {
       clearIntervalFn(updateTimer);
       updateTimer = null;
+    }
+    if (healthTimer) {
+      clearIntervalFn(healthTimer);
+      healthTimer = null;
     }
     if (clipboardWatcher) {
       clipboardWatcher.stop();
@@ -169,6 +215,7 @@ function createPetRuntime(options) {
       unsubscribeVirtualPetConfig = null;
     }
     cpuSampler.reset();
+    consecutiveCpuHighCount = 0;
   }
 
   return { start, stop, tick };

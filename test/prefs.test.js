@@ -713,6 +713,28 @@ describe("prefs.validate", () => {
     });
   });
 
+  it("normalizes dailyTasks and filters invalid dates or tasks", () => {
+    const v = prefs.validate({
+      dailyTasks: {
+        "2026-06-08": [
+          { id: " task-1 ", text: " Build task persistence ", completed: true, createdAt: 10, completedAt: 20 },
+          { id: "task-2", text: "a".repeat(120), completed: false, createdAt: "bad", completedAt: -1 },
+          { id: "", text: "missing id", completed: false },
+          { id: "empty-text", text: "   ", completed: false },
+        ],
+        "bad-date-format": [
+          { id: "task-3", text: "bad date", completed: false },
+        ],
+      },
+    });
+    assert.deepStrictEqual(v.dailyTasks, {
+      "2026-06-08": [
+        { id: "task-1", text: "Build task persistence", completed: true, createdAt: 10, completedAt: 20 },
+        { id: "task-2", text: "a".repeat(100), completed: false, createdAt: null, completedAt: null },
+      ],
+    });
+  });
+
   it("normalizes mailbox and filters invalid items", () => {
     const v = prefs.validate({
       mailbox: [

@@ -1013,6 +1013,14 @@ function updateSession(sessionId, state, event, opts = {}) {
     if (state !== "idle" && state !== "sleeping" && state !== "dozing") {
       virtualPet.recordActivity(3.0);
     }
+
+    if (ctx.getPrefs && typeof ctx.sendToRenderer === "function") {
+      const prefs = ctx.getPrefs();
+      if (prefs && prefs.virtualPetEnabled && !ctx.doNotDisturb) {
+        triggerAiSpeechBubble(event, opts);
+      }
+    }
+
   const {
     sourcePid = null,
     wtHwnd = null,
@@ -1042,6 +1050,7 @@ function updateSession(sessionId, state, event, opts = {}) {
     backgroundTasksCount = 0,
     sessionCronsCount = 0,
     stopHookActive = false,
+    toolName = null,
   } = opts;
   if (startupRecoveryActive) {
     startupRecoveryActive = false;
@@ -1904,6 +1913,67 @@ function disableDoNotDisturb() {
   }
   ctx.buildContextMenu();
   ctx.buildTrayMenu();
+}
+
+function triggerAiSpeechBubble(event, opts) {
+  if (typeof ctx.getPrefs !== "function" || typeof ctx.sendToRenderer !== "function") return;
+  const prefs = ctx.getPrefs();
+  const config = (prefs && prefs.virtualPetConfig) || {};
+
+  const probability = Number(config.aiSpeechProbability !== undefined ? config.aiSpeechProbability : 0.4);
+  const toolProbability = Number(config.aiToolSpeechProbability !== undefined ? config.aiToolSpeechProbability : 0.4);
+
+  const rand = Math.random();
+  let key = null;
+  let fallback = "";
+  let templateVal = null;
+
+  if (event === "UserPromptSubmit") {
+    if (rand > probability) return;
+    key = "petSpeechUserPromptSubmit";
+    fallback = "接到指令！让我来分析一下…|开始思考！键盘准备好了喵~|收到！AI 正在飞速思考中…";
+  } else if (event === "PreToolUse") {
+    if (rand > toolProbability) return;
+    const toolName = opts.toolName || "Unknown";
+    templateVal = toolName;
+    const toolLower = toolName.toLowerCase();
+    if (toolLower.includes("command") || toolLower.includes("bash") || toolLower.includes("terminal") || toolLower.includes("run")) {
+      key = "petSpeechToolCommand";
+      fallback = "正在跑命令……希望不要报错！|运行终端命令中，千万别写 Bug！|执行命令中，主人请稍候喵~";
+    } else if (toolLower.includes("file") || toolLower.includes("write") || toolLower.includes("replace")) {
+      key = "petSpeechToolFile";
+      fallback = "正在修改代码，擦亮眼睛盯紧了！|努力改写文件中喵…|正在更新文件内容！";
+    } else if (toolLower.includes("search") || toolLower.includes("grep")) {
+      key = "petSpeechToolSearch";
+      fallback = "正在搜索代码……寻找蛛丝马迹！|翻箱倒柜查找代码中！|正在全局搜索匹配项！";
+    } else {
+      key = "petSpeechToolGeneric";
+      fallback = "正在使用工具：{toolName}！|调用 {toolName} 中…";
+    }
+  } else if (event === "Stop") {
+    if (rand > probability) return;
+    key = "petSpeechStop";
+    fallback = "呼！任务执行完毕！|完美搞定！今天也是高效的一天！|运行结束，主人请过目~";
+  } else if (event === "ApiError" || event === "StopFailure") {
+    key = "petSpeechApiError";
+    fallback = "哎呀，出错了……让我瞧瞧是怎么回事。|呜，碰壁了，别灰心再试一次！|API 出现报错，快去看看日志吧！";
+  }
+
+  if (key) {
+    let line = "";
+    const transStr = (ctx.translate && ctx.translate(key)) || "";
+    const source = transStr && transStr !== key ? transStr : fallback;
+    const lines = source.split("|").filter(Boolean);
+    if (lines.length > 0) {
+      line = lines[Math.floor(Math.random() * lines.length)];
+    }
+    if (line) {
+      if (templateVal) {
+        line = line.replace(/{toolName}/g, templateVal);
+      }
+      ctx.sendToRenderer("show-speech", { text: line, action: "attention" });
+    }
+  }
 }
 
 function startStartupRecovery() {

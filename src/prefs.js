@@ -37,6 +37,7 @@ const {
   MAX_AUTO_CLOSE_SECONDS,
 } = require("./bubble-policy");
 const { normalizeSessionAliases } = require("./session-alias");
+const { normalizeDailyTasks } = require("./dashboard-tasks");
 
 const CURRENT_VERSION = 11;
 
@@ -321,6 +322,11 @@ const SCHEMA = {
     type: "object",
     defaultFactory: () => ({}),
     normalize: normalizePomodoroHistory,
+  },
+  dailyTasks: {
+    type: "object",
+    defaultFactory: () => ({}),
+    normalize: normalizeDailyTasks,
   },
   mailbox: {
     type: "array",

@@ -367,6 +367,115 @@ button:disabled {
   border-bottom: 1px solid var(--border);
 }
 
+.companion-center {
+  flex: 0 0 auto;
+  padding: 12px 18px 10px;
+  border-bottom: 1px solid var(--border);
+  background: var(--bg);
+}
+
+.companion-center-header {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 8px;
+}
+
+.companion-center-title {
+  margin: 0;
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.companion-center-subtitle {
+  margin: 0;
+  color: var(--subtle);
+  font-size: 11px;
+  line-height: 1.35;
+}
+
+.companion-center-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.companion-summary-card {
+  min-width: 0;
+  padding: 10px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.02);
+}
+
+.companion-card-kicker {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--muted);
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.companion-card-primary {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  margin-top: 5px;
+  color: var(--text);
+  font-size: 15px;
+  font-weight: 800;
+  line-height: 1.2;
+}
+
+.companion-card-meta {
+  margin-top: 5px;
+  color: var(--subtle);
+  font-size: 11px;
+  line-height: 1.35;
+}
+
+.companion-meter {
+  height: 5px;
+  margin-top: 8px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--surface-alt);
+}
+
+.companion-meter-fill {
+  width: 0;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--accent);
+  transition: width 0.2s ease;
+}
+
+.companion-mini-stats {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 8px;
+  color: var(--subtle);
+  font-size: 10px;
+  line-height: 1.25;
+}
+
+@media (max-width: 420px) {
+  .companion-center-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
 .interaction-card {
   padding: 14px;
   border: 1px solid var(--border);
@@ -821,6 +930,50 @@ button:disabled {
         </div>
       </div>
     </div>
+
+    <section id="companion-center" class="companion-center" aria-label="Companion Center">
+      <div class="companion-center-header">
+        <h2 id="companion-center-title" class="companion-center-title">Companion Center</h2>
+        <p id="companion-center-subtitle" class="companion-center-subtitle">Loading...</p>
+      </div>
+      <div class="companion-center-grid">
+        <article id="companion-pet-card" class="companion-summary-card">
+          <span id="companion-pet-title" class="companion-card-kicker">Pet</span>
+          <strong id="companion-pet-primary" class="companion-card-primary">--</strong>
+          <div id="companion-pet-meta" class="companion-card-meta">--</div>
+          <div class="companion-meter" aria-hidden="true">
+            <div id="companion-pet-meter" class="companion-meter-fill"></div>
+          </div>
+          <div class="companion-mini-stats">
+            <span id="companion-pet-hunger">--</span>
+            <span id="companion-pet-fatigue">--</span>
+          </div>
+        </article>
+
+        <article id="companion-rhythm-card" class="companion-summary-card">
+          <span id="companion-rhythm-title" class="companion-card-kicker">Rhythm</span>
+          <strong id="companion-rhythm-primary" class="companion-card-primary">--</strong>
+          <div id="companion-rhythm-meta" class="companion-card-meta">--</div>
+          <div class="companion-meter" aria-hidden="true">
+            <div id="companion-rhythm-meter" class="companion-meter-fill"></div>
+          </div>
+          <div class="companion-mini-stats">
+            <span id="companion-rhythm-today">--</span>
+            <span id="companion-rhythm-mood">--</span>
+          </div>
+        </article>
+
+        <article id="companion-appearance-card" class="companion-summary-card">
+          <span id="companion-appearance-title" class="companion-card-kicker">Appearance</span>
+          <strong id="companion-appearance-primary" class="companion-card-primary">--</strong>
+          <div id="companion-appearance-meta" class="companion-card-meta">--</div>
+          <div class="companion-mini-stats">
+            <span id="companion-appearance-theme">--</span>
+            <span id="companion-appearance-managed">--</span>
+          </div>
+        </article>
+      </div>
+    </section>
 
     <main id="content" class="content" aria-live="polite"></main>
     <div id="analytics-container" class="analytics-container"></div>

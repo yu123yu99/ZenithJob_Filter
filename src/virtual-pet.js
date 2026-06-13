@@ -473,6 +473,30 @@ class VirtualPet {
         text = `${baseText}\n${tLose}`;
         reaction = "annoyed";
       }
+    } else if (gameType === "coin") {
+      const coinResult = Math.random() < 0.49 ? "heads" : (Math.random() < 0.98 ? "tails" : "edge");
+      const tCoin = translate("gameCoinFlip") || "我们来掷硬币！我猜正面，主人猜反面。开始扔啦！";
+      const baseText = tCoin;
+
+      if (coinResult === "edge") {
+        stats.affection = Math.min(100, stats.affection + 10);
+        stats.fatigue = Math.max(0, stats.fatigue - 5);
+        const tEdge = translate("gameCoinEdge") || "天哪！硬币竟然立起来了！这概率也太低了吧~ 亲密度 +10，疲劳值 -5！";
+        text = `${baseText}\n${tEdge}`;
+        reaction = "double";
+      } else if (coinResult === "tails") {
+        stats.affection = Math.min(100, stats.affection + winAff);
+        stats.fatigue = Math.max(0, stats.fatigue - winFat);
+        const tWin = translate("gameCoinWin") || "硬币是反面！主人赢啦！亲密度 +5，疲劳值 -3！";
+        text = `${baseText}\n${tWin}`;
+        reaction = "double";
+      } else {
+        stats.affection = Math.min(100, stats.affection + loseAff);
+        stats.fatigue = Math.min(100, stats.fatigue + loseFat);
+        const tLose = translate("gameCoinLose") || "硬币是正面！我赢啦，主人真可惜~ 亲密度 +2，疲劳值 +1！";
+        text = `${baseText}\n${tLose}`;
+        reaction = "annoyed";
+      }
     }
 
     stats.lastUpdateAt = Date.now();

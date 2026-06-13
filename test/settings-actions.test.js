@@ -202,6 +202,28 @@ describe("updateRegistry pure-data validators", () => {
     assert.strictEqual(updateRegistry.themeOverrides("nope", deps).status, "error");
   });
 
+  it("dailyTasks accepts only dated task lists with normalized task fields", () => {
+    const deps = { snapshot: baseSnapshot };
+    assert.strictEqual(updateRegistry.dailyTasks({
+      "2026-06-08": [
+        { id: "task-1", text: "Plan the day", completed: false, createdAt: null, completedAt: null },
+        { id: "task-2", text: "Ship it", completed: true, createdAt: 10, completedAt: 20 },
+      ],
+    }, deps).status, "ok");
+    assert.match(updateRegistry.dailyTasks([], deps).message, /plain object/);
+    assert.match(updateRegistry.dailyTasks({ "bad-date": [] }, deps).message, /YYYY-MM-DD/);
+    assert.match(updateRegistry.dailyTasks({ "2026-06-08": "nope" }, deps).message, /array/);
+    assert.match(updateRegistry.dailyTasks({
+      "2026-06-08": [{ id: "", text: "missing id", completed: false }],
+    }, deps).message, /id/);
+    assert.match(updateRegistry.dailyTasks({
+      "2026-06-08": [{ id: "task-1", text: "", completed: false }],
+    }, deps).message, /text/);
+    assert.match(updateRegistry.dailyTasks({
+      "2026-06-08": [{ id: "task-1", text: "Task", completed: "nope" }],
+    }, deps).message, /completed/);
+  });
+
   it("tgApproval validates the settings object while allowing incomplete saved config", () => {
     const deps = { snapshot: baseSnapshot };
     assert.strictEqual(updateRegistry.tgApproval({

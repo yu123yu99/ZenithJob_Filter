@@ -57,6 +57,18 @@ function registerSessionIpc(options = {}) {
     if (typeof options.getPomodoroHistory === "function") return options.getPomodoroHistory();
     return {};
   });
+  handle("dashboard:get-companion-snapshot", () => {
+    if (typeof options.getCompanionSnapshot === "function") return options.getCompanionSnapshot();
+    return { status: "ok" };
+  });
+  handle("dashboard:get-tasks", () => {
+    if (typeof options.getTasks === "function") return options.getTasks();
+    return { status: "ok", tasks: [] };
+  });
+  handle("dashboard:save-tasks", (_event, payload) => {
+    if (typeof options.saveTasks === "function") return options.saveTasks(payload);
+    return { status: "error", message: "saveTasks not provided" };
+  });
   handle("dashboard:submit-mood", (_event, mood) => {
     if (typeof options.submitMood === "function") return options.submitMood(mood);
     return { status: "error", message: "submitMood not provided" };

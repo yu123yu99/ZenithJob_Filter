@@ -18,6 +18,7 @@ const AGENT_LABELS = {
 let snapshot = { sessions: [], groups: [], orderedIds: [] };
 let i18nPayload = { lang: "en", translations: {} };
 let activeEdit = null;
+let companionSnapshot = null;
 
 const titleEl = document.getElementById("title");
 const countEl = document.getElementById("count");
@@ -26,6 +27,121 @@ const contentEl = document.getElementById("content");
 function t(key) {
   const dict = i18nPayload && i18nPayload.translations ? i18nPayload.translations : {};
   return dict[key] || key;
+}
+
+function setTextById(id, text) {
+  const el = document.getElementById(id);
+  if (el) el.textContent = text == null ? "" : String(text);
+}
+
+function setMeterById(id, value) {
+  const el = document.getElementById(id);
+  if (!el) return;
+  const number = Number.isFinite(value) ? value : 0;
+  el.style.width = `${Math.max(0, Math.min(100, Math.round(number)))}%`;
+}
+
+function formatPercent(value) {
+  const number = Number.isFinite(value) ? value : 0;
+  return `${Math.max(0, Math.min(100, Math.round(number)))}%`;
+}
+
+function formatCompanionTime(seconds) {
+  const safeSeconds = Math.max(0, Math.floor(Number.isFinite(seconds) ? seconds : 0));
+  const minutes = Math.floor(safeSeconds / 60).toString().padStart(2, "0");
+  const remainder = (safeSeconds % 60).toString().padStart(2, "0");
+  return `${minutes}:${remainder}`;
+}
+
+function companionStateLabel(state) {
+  const key = {
+    focus: "dashboardCompanionStateFocus",
+    paused: "dashboardCompanionStatePaused",
+    shortBreak: "dashboardCompanionStateShortBreak",
+    longBreak: "dashboardCompanionStateLongBreak",
+    idle: "dashboardCompanionStateIdle",
+  }[state] || "dashboardCompanionStateIdle";
+  return t(key);
+}
+
+function companionMoodLabel(mood) {
+  const key = {
+    happy: "dashboardCompanionMoodHappy",
+    neutral: "dashboardCompanionMoodNeutral",
+    sad: "dashboardCompanionMoodSad",
+  }[mood] || "dashboardCompanionMoodNone";
+  return t(key);
+}
+
+function renderCompanionSnapshot(nextSnapshot) {
+  companionSnapshot = nextSnapshot || companionSnapshot || {};
+  const pet = companionSnapshot.pet || {};
+  const rhythm = companionSnapshot.rhythm || {};
+  const plan = companionSnapshot.plan || {};
+  const appearance = companionSnapshot.appearance || {};
+
+  setTextById("companion-center-title", t("dashboardCompanionTitle"));
+  setTextById("companion-center-subtitle", t("dashboardCompanionSubtitle"));
+  setTextById("companion-pet-title", t("dashboardCompanionPetTitle"));
+  setTextById("companion-rhythm-title", t("dashboardCompanionRhythmTitle"));
+  setTextById("companion-appearance-title", t("dashboardCompanionAppearanceTitle"));
+
+  const petPrimary = pet.enabled
+    ? `${t("dashboardCompanionAffection")}: ${formatPercent(pet.affection)}`
+    : t("dashboardCompanionPetDisabled");
+  const petMail = `${t("dashboardCompanionUnreadLetters")}: ${pet.unreadLetters || 0}/${pet.totalLetters || 0}`;
+  setTextById("companion-pet-primary", petPrimary);
+  setTextById("companion-pet-meta", `${t("dashboardCompanionEnergy")}: ${formatPercent(pet.energy)} | ${petMail}`);
+  setTextById("companion-pet-hunger", `${t("dashboardCompanionHunger")}: ${formatPercent(pet.hunger)}`);
+  setTextById("companion-pet-fatigue", `${t("dashboardCompanionFatigue")}: ${formatPercent(pet.fatigue)}`);
+  setMeterById("companion-pet-meter", pet.enabled ? pet.affection : 0);
+
+  const rhythmState = companionStateLabel(rhythm.state);
+  setTextById("companion-rhythm-primary", `${rhythmState} | ${formatCompanionTime(rhythm.remainingSeconds)}`);
+  setTextById("companion-rhythm-meta", `${t("dashboardCompanionCompleted")}: ${rhythm.completedCount || 0}`);
+  setTextById(
+    "companion-rhythm-today",
+    `${t("dashboardCompanionToday")}: ${rhythm.todayCount || 0} | ${t("dashboardCompanionTasks")}: ${plan.completedTasks || 0}/${plan.totalTasks || 0}`
+  );
+  setTextById("companion-rhythm-mood", `${t("dashboardCompanionMood")}: ${companionMoodLabel(rhythm.todayMood)}`);
+  setMeterById(
+    "companion-rhythm-meter",
+    plan.totalTasks > 0 ? plan.completionRate : Math.min(100, (rhythm.todayCount || 0) * 25)
+  );
+
+  const themeName = appearance.themeName || appearance.themeId || "Clawd";
+  const variantId = appearance.variantId || "default";
+  setTextById("companion-appearance-primary", themeName);
+  setTextById("companion-appearance-meta", `${t("dashboardCompanionVariant")}: ${variantId}`);
+  setTextById("companion-appearance-theme", appearance.themeId || "clawd");
+  setTextById(
+    "companion-appearance-managed",
+    appearance.managedCodexPet ? t("dashboardCompanionManagedTheme") : t("dashboardCompanionLocalTheme")
+  );
+}
+
+function updateCompanionRhythmFromStatus(status) {
+  if (!companionSnapshot || !status) return;
+  companionSnapshot = {
+    ...companionSnapshot,
+    rhythm: {
+      ...(companionSnapshot.rhythm || {}),
+      state: status.state,
+      remainingSeconds: status.remainingSeconds,
+      completedCount: status.completedCount,
+    },
+  };
+  renderCompanionSnapshot(companionSnapshot);
+}
+
+async function syncCompanionCenter() {
+  if (!window.dashboardAPI || typeof window.dashboardAPI.getCompanionSnapshot !== "function") return;
+  try {
+    renderCompanionSnapshot(await window.dashboardAPI.getCompanionSnapshot());
+  } catch (err) {
+    console.warn("sync companion center failed:", err);
+    renderCompanionSnapshot(companionSnapshot);
+  }
 }
 
 function formatElapsed(ms) {
@@ -414,6 +530,7 @@ async function init() {
       if (mailboxBadge) mailboxBadge.classList.add("hidden");
     }
     renderMailboxList();
+    syncCompanionCenter();
   }
 
   function renderMailboxList() {
@@ -532,6 +649,7 @@ async function init() {
         } else {
           if (mailboxBadge) mailboxBadge.classList.add("hidden");
         }
+        syncCompanionCenter();
       } catch (err) {
         console.warn("mark read failed:", err);
       }
@@ -580,6 +698,7 @@ async function init() {
     } else {
       pomoStartBtn.textContent = "START";
     }
+    updateCompanionRhythmFromStatus(status);
   }
 
   pomoStartBtn.addEventListener("click", async () => {
@@ -608,6 +727,13 @@ async function init() {
 
   window.dashboardAPI.onPomodoroTick((seconds) => {
     pomoTimeEl.textContent = formatPomoTime(seconds);
+    updateCompanionRhythmFromStatus({
+      state: currentPomoState,
+      remainingSeconds: seconds,
+      completedCount: companionSnapshot && companionSnapshot.rhythm
+        ? companionSnapshot.rhythm.completedCount
+        : 0,
+    });
   });
 
   window.dashboardAPI.onPomodoroCount((count) => {
@@ -615,6 +741,7 @@ async function init() {
     if (typeof renderAnalytics === "function") {
       renderAnalytics();
     }
+    syncCompanionCenter();
   });
 
   window.dashboardAPI.pomodoroGetStatus().then(updatePomoUI);
@@ -641,16 +768,19 @@ async function init() {
     const mailboxModalTitle = document.getElementById("mailbox-modal-title");
     if (mailboxBtnText) mailboxBtnText.textContent = t("mailboxTitle") || "Mailbox";
     if (mailboxModalTitle) mailboxModalTitle.textContent = t("mailboxTitle") || "Mailbox";
+    renderCompanionSnapshot(companionSnapshot);
   }
 
   if (petBtn) {
     petBtn.addEventListener("click", () => {
       window.dashboardAPI.pet();
+      syncCompanionCenter();
     });
   }
   if (feedBtn) {
     feedBtn.addEventListener("click", () => {
       window.dashboardAPI.feed();
+      syncCompanionCenter();
     });
   }
 
@@ -691,6 +821,7 @@ async function init() {
       }
 
       renderAnalytics();
+      syncCompanionCenter();
     } catch (err) {
       console.warn("sync mood history failed:", err);
     }
@@ -966,16 +1097,17 @@ async function init() {
   const taskAddBtn = document.getElementById("task-add-btn");
 
   let tasks = [];
-  try {
-    const stored = localStorage.getItem("clawd_tasks");
-    if (stored) tasks = JSON.parse(stored);
-  } catch {}
+  let taskDate = null;
 
-  function saveTasks() {
-    localStorage.setItem("clawd_tasks", JSON.stringify(tasks));
+  function createTaskId() {
+    if (window.crypto && typeof window.crypto.randomUUID === "function") {
+      return window.crypto.randomUUID();
+    }
+    return `task-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
   }
 
   function renderTasks() {
+    if (!taskListEl) return;
     taskListEl.innerHTML = "";
     tasks.forEach((task, idx) => {
       const item = document.createElement("div");
@@ -987,8 +1119,9 @@ async function init() {
       checkbox.checked = task.completed;
       checkbox.addEventListener("change", () => {
         task.completed = checkbox.checked;
+        task.completedAt = task.completed ? Date.now() : null;
         item.classList.toggle("completed", task.completed);
-        saveTasks();
+        persistTasks();
       });
 
       const textSpan = document.createElement("span");
@@ -998,12 +1131,12 @@ async function init() {
 
       const delBtn = document.createElement("button");
       delBtn.className = "task-delete";
-      delBtn.innerHTML = "&times;";
+      delBtn.textContent = "\u00d7";
       delBtn.title = "Delete";
       delBtn.addEventListener("click", () => {
         tasks.splice(idx, 1);
-        saveTasks();
         renderTasks();
+        persistTasks();
       });
 
       item.appendChild(checkbox);
@@ -1013,23 +1146,73 @@ async function init() {
     });
   }
 
+  async function persistTasks() {
+    if (!window.dashboardAPI || typeof window.dashboardAPI.saveTasks !== "function") return;
+    try {
+      const result = await window.dashboardAPI.saveTasks({ date: taskDate, tasks });
+      if (!result || result.status !== "ok") {
+        console.warn("save tasks failed:", result && result.message);
+        return;
+      }
+      taskDate = result.date || taskDate;
+      if (Array.isArray(result.tasks)) {
+        tasks = result.tasks;
+        renderTasks();
+      }
+      syncCompanionCenter();
+    } catch (err) {
+      console.warn("save tasks threw:", err);
+    }
+  }
+
+  async function syncTasks() {
+    if (!window.dashboardAPI || typeof window.dashboardAPI.getTasks !== "function") {
+      renderTasks();
+      return;
+    }
+    try {
+      const result = await window.dashboardAPI.getTasks();
+      if (!result || result.status !== "ok") {
+        console.warn("fetch tasks failed:", result && result.message);
+        renderTasks();
+        return;
+      }
+      taskDate = result.date || taskDate;
+      tasks = Array.isArray(result.tasks) ? result.tasks : [];
+      renderTasks();
+      syncCompanionCenter();
+    } catch (err) {
+      console.warn("fetch tasks threw:", err);
+      renderTasks();
+    }
+  }
+
   function addTask() {
     const text = taskInputEl.value.trim();
     if (!text) return;
-    tasks.push({ text, completed: false });
-    saveTasks();
+    const now = Date.now();
+    tasks.push({
+      id: createTaskId(),
+      text: text.slice(0, 100),
+      completed: false,
+      createdAt: now,
+      completedAt: null,
+    });
     renderTasks();
+    persistTasks();
     taskInputEl.value = "";
   }
 
-  taskAddBtn.addEventListener("click", addTask);
-  taskInputEl.addEventListener("keydown", (e) => {
-    if (e.key === "Enter") {
-      addTask();
-    }
-  });
+  if (taskAddBtn) taskAddBtn.addEventListener("click", addTask);
+  if (taskInputEl) {
+    taskInputEl.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") {
+        addTask();
+      }
+    });
+  }
 
-  renderTasks();
+  syncTasks();
 
   window.dashboardAPI.onLangChange((payload) => {
     i18nPayload = payload || i18nPayload;
@@ -1058,6 +1241,7 @@ async function init() {
   updateInteractionI18n();
   render();
   syncMailbox();
+  syncCompanionCenter();
 
   setInterval(render, 1000);
   setInterval(syncMailbox, 5000);

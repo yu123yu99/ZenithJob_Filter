@@ -118,6 +118,10 @@ const { EVENTS: TELEGRAM_MIGRATION_EVENTS } = require("./telegram-migration-stat
 const {
   validateHardwareBuddySettings,
 } = require("./hardware-buddy-settings");
+const {
+  TASK_TEXT_MAX_LENGTH,
+  isDateKey,
+} = require("./dashboard-tasks");
 
 const TELEGRAM_MIGRATION_RENDERER_EVENTS = new Set([
   TELEGRAM_MIGRATION_EVENTS.USER_TEST_NATIVE,
@@ -450,6 +454,40 @@ const updateRegistry = {
       const val = value[date];
       if (!Number.isInteger(val) || val < 0) {
         return { status: "error", message: `pomodoroHistory["${date}"] must be a non-negative integer` };
+      }
+    }
+    return { status: "ok" };
+  },
+  dailyTasks(value) {
+    if (!value || typeof value !== "object" || Array.isArray(value)) {
+      return { status: "error", message: "dailyTasks must be a plain object" };
+    }
+    for (const [date, tasks] of Object.entries(value)) {
+      if (!isDateKey(date)) {
+        return { status: "error", message: `dailyTasks key "${date}" must be YYYY-MM-DD` };
+      }
+      if (!Array.isArray(tasks)) {
+        return { status: "error", message: `dailyTasks["${date}"] must be an array` };
+      }
+      for (const task of tasks) {
+        if (!task || typeof task !== "object" || Array.isArray(task)) {
+          return { status: "error", message: `dailyTasks["${date}"] item must be an object` };
+        }
+        if (typeof task.id !== "string" || !task.id.trim()) {
+          return { status: "error", message: `dailyTasks["${date}"] item id must be a non-empty string` };
+        }
+        if (typeof task.text !== "string" || !task.text.trim() || task.text.length > TASK_TEXT_MAX_LENGTH) {
+          return { status: "error", message: `dailyTasks["${date}"] item text must be 1-${TASK_TEXT_MAX_LENGTH} chars` };
+        }
+        if (typeof task.completed !== "boolean") {
+          return { status: "error", message: `dailyTasks["${date}"] item completed must be boolean` };
+        }
+        for (const key of ["createdAt", "completedAt"]) {
+          const valueForKey = task[key];
+          if (valueForKey !== null && (!Number.isInteger(valueForKey) || valueForKey < 0)) {
+            return { status: "error", message: `dailyTasks["${date}"] item ${key} must be null or a non-negative integer` };
+          }
+        }
       }
     }
     return { status: "ok" };

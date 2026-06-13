@@ -6,6 +6,7 @@
   var STATE_CONFIG = {
     error:        { icon: "error",        color: "#ef4444", priority: 0, label: "错误" },
     attention:    { icon: "attention",    color: "#b45309", priority: 1, label: "需要关注" },
+    memoryLow:    { icon: "attention",    color: "#f97316", priority: 1, label: "内存吃紧" },
     working:      { icon: "working",      color: "#22c55e", priority: 2, label: "工作中" },
     juggling:     { icon: "juggling",     color: "#22c55e", priority: 2, label: "多任务" },
     thinking:     { icon: "thinking",     color: "#3b82f6", priority: 3, label: "思考中" },
@@ -29,6 +30,9 @@
     PostToolUseFailure: "工具失败", Stop: "已完成", SessionStart: "会话开始",
     SessionEnd: "会话结束", PermissionRequest: "需要权限", Notification: "通知",
     SubagentStart: "子代理启动", SubagentStop: "子代理停止",
+    gameCoin: "掷硬币游戏", gameCoinFlip: "投掷硬币...", gameCoinWin: "掷硬币：正面 (赢)",
+    gameCoinLose: "掷硬币：反面 (输)", gameCoinEdge: "掷硬币：立起来了！(彩蛋)",
+    petMemoryLowLines: "内存占用过高告警",
   };
 
 
@@ -74,6 +78,9 @@
     SubagentStart: "🔀", SubagentStop: "🔀",
     AfterAgent: "✅", ApiError: "❌",
     Elicitation: "❓", WorktreeCreate: "🌿",
+    gameCoin: "🪙", gameCoinFlip: "🪙", gameCoinWin: "🪙",
+    gameCoinLose: "🪙", gameCoinEdge: "🪙",
+    petMemoryLowLines: "⚠️",
   };
 
   function eventIcon(eventName) {
@@ -298,11 +305,31 @@
     }
 
     removeSession(sessionId) { this.sessions.delete(sessionId); this.expandedSet.delete(sessionId); this.render(); }
+
     toggleExpand(sid) {
-      var wasExpanded = this.expandedSet.has(sid);
-      if (wasExpanded) this.expandedSet.delete(sid); else this.expandedSet.add(sid);
-      this._animatingSid = sid;
-      this.render();
+      var isExpanded = this.expandedSet.has(sid);
+      if (isExpanded) {
+        this.expandedSet.delete(sid);
+      } else {
+        this.expandedSet.add(sid);
+      }
+      
+      // 就地切换 DOM 类名，以获得最平滑的双向动画
+      var cardEl = document.getElementById("session-card-" + sid);
+      if (cardEl) {
+        var eh = cardEl.querySelector(".event-history");
+        var chevron = cardEl.querySelector(".footer-chevron");
+        if (eh) {
+          if (isExpanded) {
+            eh.classList.remove("show");
+          } else {
+            eh.classList.add("show");
+          }
+        }
+        if (chevron) {
+          chevron.innerHTML = isExpanded ? icon("expand") : icon("collapse");
+        }
+      }
     }
 
     render() {
@@ -322,36 +349,96 @@
         return;
       }
 
-      var html = '<div class="section-label">活跃会话 &middot; ' + entries.length + '</div>';
-      for (var i = 0; i < entries.length; i++) html += this._renderCard(entries[i][0], entries[i][1]);
-      this.container.innerHTML = html;
-      this.container.querySelectorAll(".card-footer").forEach(function(el) {
-        el.addEventListener("click", function() { self.toggleExpand(this.getAttribute("data-sid")); });
+      var labelEl = this.container.querySelector(".section-label");
+      if (!labelEl) {
+        this.container.innerHTML = '<div class="section-label">活跃会话 &middot; ' + entries.length + '</div>' +
+          '<div id="session-cards-wrapper" style="display:flex; flex-direction:column; gap:12px;"></div>';
+      } else {
+        labelEl.innerHTML = '活跃会话 &middot; ' + entries.length;
+      }
+
+      var wrapper = this.container.querySelector("#session-cards-wrapper");
+      if (!wrapper) return;
+
+      // 收集现有卡片，以便后续进行增量对比
+      var existingCards = {};
+      var cardNodes = wrapper.querySelectorAll(".session-card");
+      cardNodes.forEach(function(node) {
+        var sid = node.getAttribute("data-sid");
+        if (sid) existingCards[sid] = node;
       });
-      if (this._animatingSid) {
-        var animatingSid = this._animatingSid;
-        this._animatingSid = null;
-        if (this.expandedSet.has(animatingSid)) {
-          var cards = this.container.querySelectorAll('.session-card');
-          cards.forEach(function(card) {
-            var footer = card.querySelector('.card-footer');
-            if (footer && footer.getAttribute('data-sid') === animatingSid) {
-              var eh = card.querySelector('.event-history');
-              if (eh) requestAnimationFrame(function() { eh.classList.add('show'); });
-            }
-          });
+
+      for (var i = 0; i < entries.length; i++) {
+        var sid = entries[i][0];
+        var s = entries[i][1];
+        var cardEl = existingCards[sid];
+        var stateKey = s.state || "idle";
+
+        if (!cardEl) {
+          cardEl = document.createElement("div");
+          cardEl.id = "session-card-" + sid;
+          cardEl.className = "session-card state-" + esc(stateKey) + " new-card";
+          cardEl.setAttribute("data-sid", sid);
+          cardEl.innerHTML = self._renderCardInner(sid, s);
+
+          var footer = cardEl.querySelector(".card-footer");
+          if (footer) {
+            footer.addEventListener("click", function() {
+              self.toggleExpand(this.getAttribute("data-sid"));
+            });
+          }
+
+          (function(el) {
+            setTimeout(function() {
+              if (el) el.classList.remove("new-card");
+            }, 600);
+          })(cardEl);
+        } else {
+          cardEl.className = "session-card state-" + esc(stateKey);
+          cardEl.innerHTML = self._renderCardInner(sid, s);
+
+          var footer = cardEl.querySelector(".card-footer");
+          if (footer) {
+            footer.addEventListener("click", function() {
+              self.toggleExpand(this.getAttribute("data-sid"));
+            });
+          }
+          delete existingCards[sid];
+        }
+
+        if (wrapper.children[i] !== cardEl) {
+          wrapper.insertBefore(cardEl, wrapper.children[i] || null);
+        }
+      }
+
+      // 渐出并移除已经过时的会话卡片
+      for (var sidToRemove in existingCards) {
+        if (existingCards.hasOwnProperty(sidToRemove)) {
+          var elToRemove = existingCards[sidToRemove];
+          elToRemove.style.transform = "scale(0.95) translateY(-10px)";
+          elToRemove.style.opacity = "0";
+          elToRemove.style.transition = "all 0.3s cubic-bezier(0.16, 1, 0.3, 1)";
+          (function(el) {
+            setTimeout(function() { if (el && el.parentNode) el.parentNode.removeChild(el); }, 300);
+          })(elToRemove);
         }
       }
     }
 
     _renderCard(sid, s) {
+      var stateKey = s.state || "idle";
+      return '<div class="session-card state-' + esc(stateKey) + '" id="session-card-' + esc(sid) + '" data-sid="' + esc(sid) + '">' +
+        this._renderCardInner(sid, s) + '</div>';
+    }
+
+    _renderCardInner(sid, s) {
       var config = STATE_CONFIG[s.state] || STATE_CONFIG.idle;
       var isExpanded = this.expandedSet.has(sid);
       var events = s.recentEvents || [];
       var stateKey = s.state || "idle";
       var agentLabel = (s.agentId || "agent").toUpperCase();
       var sessionTitle = s.title || "";
-      var html = '<div class="session-card">';
+      var html = '';
       html += '<div class="card-header"><div class="card-agent"><div class="agent-dot"></div>';
       html += '<span class="agent-name">' + esc(agentLabel) + '</span></div>';
       html += '<span class="state-badge ' + esc(stateKey) + '">' + config.label + '</span></div>';
@@ -364,13 +451,12 @@
       html += '<div class="card-footer" data-sid="' + esc(sid) + '"><div class="footer-events">' + icon("activity") + '<span>最近事件</span>';
       if (events.length) html += '<span class="event-count">' + events.length + '</span>';
       html += '</div><span class="footer-chevron">' + (isExpanded ? icon("collapse") : icon("expand")) + '</span></div>';
-      if (events.length) html += this._renderEvents(events, isExpanded, this._animatingSid === sid);
-      html += '</div>';
+      if (events.length) html += this._renderEvents(events, isExpanded, false);
       return html;
     }
 
     _renderEvents(events, expanded, animate) {
-      var showClass = (expanded && !animate) ? ' show' : '';
+      var showClass = expanded ? ' show' : '';
       var html = '<div class="event-history' + showClass + '"><div class="event-timeline">';
       for (var i = 0; i < events.length; i++) {
         var ev = events[i]; var c = STATE_CONFIG[ev.state] || STATE_CONFIG.idle;
