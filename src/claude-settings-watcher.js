@@ -77,29 +77,50 @@ function commandContainsAnyMarker(command, markers) {
     && markers.some((marker) => commandContainsMarkerToken(command, marker));
 }
 
+function isClawdHttpHook(hook, expectedUrl) {
+  if (!hook || typeof hook !== "object") return false;
+  if (hook.type !== "http" || typeof hook.url !== "string") return false;
+  if (expectedUrl && hook.url === expectedUrl) return true;
+  const pattern = /^https?:\/\/(127\.0\.0\.1|localhost):2333[3-7]\/permission(\?|$)/i;
+  return pattern.test(hook.url);
+}
+
 function countCommandHooksInEntries(entries, options = {}) {
   if (!Array.isArray(entries)) return 0;
   const excludeMarkers = Array.isArray(options.excludeMarkers) ? options.excludeMarkers : null;
+  const expectedPermissionUrl = typeof options.expectedPermissionUrl === "string" ? options.expectedPermissionUrl : null;
   let count = 0;
+
+  const isClawdHttp = (hook) => isClawdHttpHook(hook, expectedPermissionUrl);
+
   for (const entry of entries) {
     if (!entry || typeof entry !== "object") continue;
-    if (entry.type === "http") continue;
-    if (typeof entry.command === "string" && !commandContainsAnyMarker(entry.command, excludeMarkers)) count += 1;
+    if (entry.type === "http") {
+      const isClawd = isClawdHttp(entry);
+      const shouldExclude = isClawd && excludeMarkers && excludeMarkers.includes(HOOK_MARKER);
+      if (!shouldExclude) count += 1;
+    } else {
+      if (typeof entry.command === "string" && !commandContainsAnyMarker(entry.command, excludeMarkers)) count += 1;
+    }
+
     if (!Array.isArray(entry.hooks)) continue;
     for (const hook of entry.hooks) {
       if (!hook || typeof hook !== "object") continue;
-      if (hook.type === "http") continue;
-      if (typeof hook.command === "string" && !commandContainsAnyMarker(hook.command, excludeMarkers)) count += 1;
+      if (hook.type === "http") {
+        const isClawd = isClawdHttp(hook);
+        const shouldExclude = isClawd && excludeMarkers && excludeMarkers.includes(HOOK_MARKER);
+        if (!shouldExclude) count += 1;
+      } else {
+        if (typeof hook.command === "string" && !commandContainsAnyMarker(hook.command, excludeMarkers)) count += 1;
+      }
     }
   }
   return count;
 }
 
 /**
- * Count total command hooks across every event in the hooks object.
- * Handles both nested format (entry.hooks[].command) and flat format (entry.command).
- * HTTP hooks (type: "http") are excluded because they cannot encode the marker.
- * TODO: Decide whether non-Clawd HTTP hooks should contribute to third-party shrink detection.
+ * Count total command and third-party HTTP hooks across every event in the hooks object.
+ * Handles both nested format (entry.hooks[].command/url) and flat format (entry.command/url).
  * @param {object|null|undefined} hooks
  * @returns {number}
  */
@@ -112,17 +133,21 @@ function countAllHooks(hooks, options = {}) {
   return total;
 }
 
-function countThirdPartyHooks(hooks) {
-  return countAllHooks(hooks, { excludeMarkers: MANAGED_COMMAND_MARKERS });
+function countThirdPartyHooks(hooks, options = {}) {
+  return countAllHooks(hooks, {
+    ...options,
+    excludeMarkers: MANAGED_COMMAND_MARKERS,
+  });
 }
 
 /**
  * Capture a snapshot of top-level key count and command hook counts from settings.json text.
  * Returns null when the payload is not a parseable JSON object so callers can skip comparisons.
  * @param {string} raw
+ * @param {object} [options]
  * @returns {{keyCount: number, hookCount: number, thirdPartyHookCount: number}|null}
  */
-function takeSnapshot(raw) {
+function takeSnapshot(raw, options = {}) {
   if (typeof raw !== "string" || !raw.trim()) return null;
   let parsed;
   try {
@@ -133,8 +158,8 @@ function takeSnapshot(raw) {
   if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return null;
   return {
     keyCount: Object.keys(parsed).length,
-    hookCount: countAllHooks(parsed.hooks),
-    thirdPartyHookCount: countThirdPartyHooks(parsed.hooks),
+    hookCount: countAllHooks(parsed.hooks, options),
+    thirdPartyHookCount: countThirdPartyHooks(parsed.hooks, options),
   };
 }
 
@@ -223,7 +248,7 @@ function createClaudeSettingsWatcher(ctx = {}) {
       const seedPort = typeof ctx.getHookServerPort === "function" ? ctx.getHookServerPort() : null;
       const seedExpectedPermissionUrl = buildPermissionUrlFn(seedPort);
       if (!settingsNeedClaudeHookResync(seedRaw, seedExpectedPermissionUrl)) {
-        lastTrustedSnapshot = takeSnapshot(seedRaw);
+        lastTrustedSnapshot = takeSnapshot(seedRaw, { expectedPermissionUrl: seedExpectedPermissionUrl });
       }
     } catch (err) {
       console.warn("Clawd: could not seed settings baseline:", err.message);
@@ -242,7 +267,7 @@ function createClaudeSettingsWatcher(ctx = {}) {
             const raw = fsApi.readFileSync(settingsPath, "utf-8");
             const port = typeof ctx.getHookServerPort === "function" ? ctx.getHookServerPort() : null;
             const expectedPermissionUrl = buildPermissionUrlFn(port);
-            const currentSnapshot = takeSnapshot(raw);
+            const currentSnapshot = takeSnapshot(raw, { expectedPermissionUrl });
             if (settingsNeedClaudeHookResync(raw, expectedPermissionUrl)) {
               // Snapshot guard — refuse to resync when settings.json shrank too much,
               // since an external CLI may have minimized it and re-registering would

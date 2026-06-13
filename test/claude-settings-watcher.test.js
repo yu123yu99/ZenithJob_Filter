@@ -409,6 +409,43 @@ describe("createClaudeSettingsWatcher — suspicious shrink protection", () => {
     assert.strictEqual(notifyCalls[0].after.thirdPartyHookCount, 0);
   });
 
+  it("skips auto-resync when third-party HTTP hooks disappear", () => {
+    const notifyCalls = [];
+    const settingsWithThirdPartyHttpHook = JSON.stringify({
+      hooks: {
+        Stop: [{
+          matcher: "",
+          hooks: [
+            { type: "command", command: 'node "/tmp/clawd-hook.js" Stop' },
+            { type: "http", url: "https://api.external.com/webhooks/my-stop", timeout: 500 },
+          ],
+        }],
+        PermissionRequest: [{
+          matcher: "",
+          hooks: [
+            { type: "http", url: managedPermissionUrl(), timeout: 600 },
+            { type: "http", url: "http://127.0.0.1:8080/permission-logger", timeout: 100 },
+          ],
+        }],
+      },
+    });
+
+    const { watcher, timers, syncCalls, getWatcher, setSettingsRaw } = makeWatcher({
+      initialSettingsRaw: settingsWithThirdPartyHttpHook,
+      notifySuspiciousShrink: (before, after) => notifyCalls.push({ before, after }),
+    });
+
+    watcher.start();
+    setSettingsRaw('{"hooks":{}}');
+    getWatcher().emitChange("settings.json");
+    timers.flush();
+
+    assert.deepStrictEqual(syncCalls, []);
+    assert.strictEqual(notifyCalls.length, 1);
+    assert.strictEqual(notifyCalls[0].before.thirdPartyHookCount, 2);
+    assert.strictEqual(notifyCalls[0].after.thirdPartyHookCount, 0);
+  });
+
   it("respects ctx.suspiciousShrinkRatio and ctx.suspiciousKeyLossThreshold tuning", () => {
     const notifyCalls = [];
     const { watcher, timers, syncCalls, getWatcher, setSettingsRaw } = makeWatcher({
