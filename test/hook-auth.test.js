@@ -39,6 +39,31 @@ describe("hook authentication", () => {
     }
   });
 
+  it("locks Windows file permissions via ACL on win32", () => {
+    if (process.platform !== "win32") {
+      return; // Skip on non-Windows
+    }
+    const tokenPath = makeTokenPath();
+    auth.ensureHookAuthToken({
+      tokenPath,
+      randomBytes: () => Buffer.from("ab".repeat(32), "hex"),
+    });
+
+    const { execSync } = require("node:child_process");
+    const aclOutput = execSync(`icacls "${tokenPath}"`).toString("utf8");
+
+    // Check inheritance is disabled (Inherited ACEs will have (I) mark)
+    assert.ok(!aclOutput.includes("(I)"), `Inheritance should be disabled. ACL details: ${aclOutput}`);
+
+    // Check that the current user has Full Control (F)
+    const user = process.env.USERNAME || process.env.USER;
+    if (user) {
+      const escapedUser = user.replace(/[-\/\\^$*+?.()|[\]{}]/g, '\\$&');
+      const userAclRegex = new RegExp(`(\\\\|:|^)${escapedUser}:.*\\(F\\)`, "i");
+      assert.ok(userAclRegex.test(aclOutput), `Current user ${user} should have Full Control (F). ACL details: ${aclOutput}`);
+    }
+  });
+
   it("accepts the request header and managed URL query token", () => {
     assert.strictEqual(auth.isHookRequestAuthorized({
       headers: { "x-clawd-hook-token": TOKEN },

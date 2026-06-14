@@ -25,6 +25,20 @@ function readHookAuthToken(tokenPath = HOOK_AUTH_TOKEN_PATH, options = {}) {
   }
 }
 
+function secureWindowsAcl(tokenPath) {
+  if (process.platform === "win32") {
+    try {
+      const user = process.env.USERNAME || process.env.USER;
+      if (user) {
+        const { execFileSync } = require("node:child_process");
+        // /inheritance:r removes all inherited ACEs.
+        // /grant:r grants the specified user Full Control (:F) and replaces existing permissions.
+        execFileSync("icacls.exe", [tokenPath, "/inheritance:r", "/grant:r", `${user}:F`], { stdio: "ignore" });
+      }
+    } catch {}
+  }
+}
+
 function ensureHookAuthToken(options = {}) {
   const tokenPath = options.tokenPath || HOOK_AUTH_TOKEN_PATH;
   const fsImpl = options.fs || fs;
@@ -32,6 +46,7 @@ function ensureHookAuthToken(options = {}) {
   const existing = readHookAuthToken(tokenPath, { fs: fsImpl });
   if (existing) {
     try { fsImpl.chmodSync(tokenPath, 0o600); } catch {}
+    secureWindowsAcl(tokenPath);
     return existing;
   }
 
@@ -46,10 +61,15 @@ function ensureHookAuthToken(options = {}) {
       mode: 0o600,
     });
     try { fsImpl.chmodSync(tokenPath, 0o600); } catch {}
+    secureWindowsAcl(tokenPath);
     return token;
   } catch (err) {
     if (err && err.code === "EEXIST") {
-      return readHookAuthToken(tokenPath, { fs: fsImpl });
+      const tokenVal = readHookAuthToken(tokenPath, { fs: fsImpl });
+      if (tokenVal) {
+        secureWindowsAcl(tokenPath);
+      }
+      return tokenVal;
     }
     return null;
   }
