@@ -342,6 +342,22 @@ class VirtualPet {
     }
   }
 
+  sendSedentaryWarning(intervalMin) {
+    if (this.ctx && typeof this.ctx.sendToRenderer === "function") {
+      const lines = this.getCustomLines("customSedentaryLines", "petSedentarySpeech") || "主人，您已经连续工作 {min} 分钟了！快起来喝口水，伸个腰，活动一下身体吧~";
+      const lineArr = lines.split("|").filter(Boolean);
+      let line = lineArr[Math.floor(Math.random() * lineArr.length)];
+      const minStr = String(intervalMin || 60);
+      line = line.replace(/{min}/g, minStr).replace(/\$1/g, minStr);
+      const config = this.getConfig();
+      const targetState = config.sedentaryReminderState || "attention";
+      if (typeof this.ctx.playSound === "function") {
+        this.ctx.playSound("warning");
+      }
+      this.ctx.sendToRenderer("show-speech", { text: line, action: targetState, isWarning: true });
+    }
+  }
+
   _sendLowAffectionLetter() {
     if (!this.ctx || typeof this.ctx.settingsController === "undefined") return;
     const controller = this.ctx.settingsController;

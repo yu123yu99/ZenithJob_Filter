@@ -388,6 +388,9 @@ const SCHEMA = {
       gameLoseAffectionReward: 2,
       gameLoseFatigueIncrease: 1,
       gameTieAffectionReward: 3,
+      sedentaryReminderEnabled: true,
+      sedentaryReminderIntervalMin: 60,
+      customSedentaryLines: "",
     }),
     normalize: normalizeVirtualPetConfig,
   },
@@ -782,6 +785,9 @@ function normalizeVirtualPetConfig(val) {
     gameLoseAffectionReward: 2,
     gameLoseFatigueIncrease: 1,
     gameTieAffectionReward: 3,
+    sedentaryReminderEnabled: true,
+    sedentaryReminderIntervalMin: 60,
+    customSedentaryLines: "",
   };
   if (!val || typeof val !== "object" || Array.isArray(val)) return d;
   return {
@@ -815,6 +821,9 @@ function normalizeVirtualPetConfig(val) {
     gameLoseAffectionReward: typeof val.gameLoseAffectionReward === "number" ? val.gameLoseAffectionReward : 2,
     gameLoseFatigueIncrease: typeof val.gameLoseFatigueIncrease === "number" ? val.gameLoseFatigueIncrease : 1,
     gameTieAffectionReward: typeof val.gameTieAffectionReward === "number" ? val.gameTieAffectionReward : 3,
+    sedentaryReminderEnabled: typeof val.sedentaryReminderEnabled === "boolean" ? val.sedentaryReminderEnabled : true,
+    sedentaryReminderIntervalMin: typeof val.sedentaryReminderIntervalMin === "number" ? val.sedentaryReminderIntervalMin : 60,
+    customSedentaryLines: typeof val.customSedentaryLines === "string" ? val.customSedentaryLines : "",
   };
 }
 

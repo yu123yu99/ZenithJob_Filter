@@ -147,8 +147,9 @@ describe("Qoder hook Windows/POSIX smoke test", () => {
       assert.strictEqual(stdout.trim(), "{}");
 
       // Verify the mock server received the state payload from the child process
-      if (receivedRequests.length === 0) {
+      if (receivedRequests.length !== 1) {
         console.error("Child Process Stderr Output:\n", childStderr);
+        console.error("Received Requests Details:\n", JSON.stringify(receivedRequests, null, 2));
       }
       assert.strictEqual(receivedRequests.length, 1, `Mock server did not receive request. Stderr: ${childStderr}`);
       const post = receivedRequests[0];

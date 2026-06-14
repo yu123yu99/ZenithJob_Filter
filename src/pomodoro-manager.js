@@ -21,6 +21,7 @@ function initPomodoroManager(ctx) {
   } = ctx;
 
   let pomoAutoDndActive = false;
+  let continuousFocusActiveSeconds = 0;
 
   const pomodoroPrefs = _settingsController.get("pomodoro") || {};
   pomodoroTimer.init(_stateCtx, pomodoroPrefs);
@@ -38,6 +39,9 @@ function initPomodoroManager(ctx) {
 
   pomodoroTimer.on("state-change", (state) => {
     broadcastPomodoroStatus();
+    if (state !== "focus") {
+      continuousFocusActiveSeconds = 0;
+    }
 
     const currentPomodoroPrefs = _settingsController.get("pomodoro") || {};
     if (currentPomodoroPrefs.enabled) {
@@ -74,6 +78,7 @@ function initPomodoroManager(ctx) {
           agentId: "pomodoro",
           sessionTitle: translate("pomodoroSessionTitleFocus") || "专注中",
           preserveState: false,
+          displayHint: "pomodoro-focus",
         });
       } else if (state === "shortBreak" || state === "longBreak") {
         const title = state === "shortBreak"
@@ -83,6 +88,7 @@ function initPomodoroManager(ctx) {
           agentId: "pomodoro",
           sessionTitle: title,
           preserveState: false,
+          displayHint: "pomodoro-break",
         });
 
         const prefs = _settingsController.getSnapshot();
@@ -109,6 +115,26 @@ function initPomodoroManager(ctx) {
     for (const bw of BrowserWindow.getAllWindows()) {
       if (!bw.isDestroyed() && bw.webContents && !bw.webContents.isDestroyed()) {
         bw.webContents.send("pomodoro-tick", remainingSeconds);
+      }
+    }
+
+    const currentPrefs = _settingsController.getSnapshot() || {};
+    const currentPomoPrefs = currentPrefs.pomodoro || {};
+    const currentPetConfig = currentPrefs.virtualPetConfig || {};
+
+    if (
+      currentPomoPrefs.enabled &&
+      currentPetConfig.sedentaryReminderEnabled &&
+      pomodoroTimer.state === "focus" &&
+      !pomodoroActivityMonitor.isAway
+    ) {
+      continuousFocusActiveSeconds++;
+      const intervalSec = (currentPetConfig.sedentaryReminderIntervalMin || 60) * 60;
+      if (continuousFocusActiveSeconds >= intervalSec) {
+        continuousFocusActiveSeconds = 0;
+        if (currentPrefs.virtualPetEnabled && virtualPet) {
+          virtualPet.sendSedentaryWarning(currentPetConfig.sedentaryReminderIntervalMin || 60);
+        }
       }
     }
   });
@@ -252,6 +278,7 @@ function initPomodoroManager(ctx) {
           updateSession("pomodoro", "working", "PreToolUse", {
             agentId: "pomodoro",
             sessionTitle: translate("pomodoroSessionTitleFocus") || "专注中",
+            displayHint: "pomodoro-focus",
           });
         } else if (curTimerState === "shortBreak" || curTimerState === "longBreak") {
           const title = curTimerState === "shortBreak"
@@ -260,6 +287,7 @@ function initPomodoroManager(ctx) {
           updateSession("pomodoro", "juggling", "PostToolUse", {
             agentId: "pomodoro",
             sessionTitle: title,
+            displayHint: "pomodoro-break",
           });
         }
       }

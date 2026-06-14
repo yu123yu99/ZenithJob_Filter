@@ -216,3 +216,97 @@ test("ActivityMonitor break activeness warning", () => {
   // Clean up monitor
   monitor.destroy();
 });
+
+test("Pomodoro Sedentary Inactivity Warning on focus tick", () => {
+  const timer = new MockPomodoroTimer();
+  const monitor = new MockActivityMonitor();
+  
+  let sedentaryIntervalMin = 2; // 2 minutes (120 seconds)
+  let currentPrefs = {
+    enabled: true,
+    dndDuringFocus: false,
+  };
+
+  let sedentaryWarningSentMin = null;
+  const mockVirtualPet = {
+    setPomodoroState: () => {},
+    sendSedentaryWarning: (min) => {
+      sedentaryWarningSentMin = min;
+    }
+  };
+
+  const mockSettingsController = {
+    get: (key) => {
+      if (key === "pomodoro") return currentPrefs;
+      return {};
+    },
+    subscribeKey: () => {},
+    getSnapshot: () => ({
+      virtualPetEnabled: true,
+      pomodoro: currentPrefs,
+      virtualPetConfig: {
+        sedentaryReminderEnabled: true,
+        sedentaryReminderIntervalMin: sedentaryIntervalMin,
+      }
+    })
+  };
+
+  const mockCtx = {
+    ipcMain: {
+      handle: () => {}
+    },
+    pomodoroTimer: timer,
+    pomodoroActivityMonitor: monitor,
+    _stateCtx: { doNotDisturb: false },
+    _settingsController: mockSettingsController,
+    translate: () => "",
+    playSound: () => {},
+    flashTaskbar: () => {},
+    virtualPet: mockVirtualPet,
+    updateSession: () => {},
+    sendToRenderer: () => {},
+    sessions: new Map(),
+  };
+
+  initPomodoroManager(mockCtx);
+
+  // 1. In focus state and user is not away, ticks should accumulate time
+  timer.state = "focus";
+  monitor.isAway = false;
+
+  // Tick 119 times - should not trigger warning
+  for (let i = 0; i < 119; i++) {
+    timer.emit("tick", 1500 - i);
+  }
+  assert.strictEqual(sedentaryWarningSentMin, null);
+
+  // Tick the 120th time - should trigger warning
+  timer.emit("tick", 1380);
+  assert.strictEqual(sedentaryWarningSentMin, 2);
+
+  // 2. Transition to non-focus state (e.g. shortBreak) should reset the count
+  sedentaryWarningSentMin = null;
+  timer.state = "shortBreak";
+  timer.emit("state-change", "shortBreak");
+
+  // Tick 120 times in break - should not trigger warning
+  for (let i = 0; i < 120; i++) {
+    timer.emit("tick", 300 - i);
+  }
+  assert.strictEqual(sedentaryWarningSentMin, null);
+
+  // 3. Back to focus, tick 60 times, then user is away, tick 60 times - should not trigger
+  timer.state = "focus";
+  timer.emit("state-change", "focus");
+  
+  for (let i = 0; i < 60; i++) {
+    timer.emit("tick", 1500 - i);
+  }
+  
+  // Set away
+  monitor.isAway = true;
+  for (let i = 0; i < 60; i++) {
+    timer.emit("tick", 1440 - i);
+  }
+  assert.strictEqual(sedentaryWarningSentMin, null);
+});
