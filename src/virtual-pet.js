@@ -34,6 +34,9 @@ class VirtualPet {
     this._lowAffectionStartTime = null;
     this._hasSentLowAffectionLetter = false;
     this._lastLateNightWarningTime = 0;
+    this._hyperactiveStartTime = null;
+    this._lastBurnoutWarningTime = 0;
+    this._lastSlackingWarningTime = 0;
     // 功能 C: 系统状态提示注入
     this._systemHints = {
       cpuHigh: false,
@@ -161,6 +164,11 @@ class VirtualPet {
     const stats = this.getStats();
     const config = this.getConfig();
     const now = Date.now();
+    const dnd = this.ctx && this.ctx.doNotDisturb;
+    const startHour = config.lateNightStartHour !== undefined ? config.lateNightStartHour : 23;
+    const endHour = config.lateNightEndHour !== undefined ? config.lateNightEndHour : 5;
+    const hour = new Date().getHours();
+    const isLateNight = hour >= startHour || hour < endHour;
 
     const elapsedMin = (now - stats.lastUpdateAt) / 60000;
     if (elapsedMin <= 0) return;
@@ -195,6 +203,50 @@ class VirtualPet {
     this.activityCounter = 0;
     stats.lastUpdateAt = now;
 
+    // ── 寻宝奇遇系统 (Treasure Hunt Event) ──
+    if (stats.affection >= 60 && !isLateNight && !dnd) {
+      const eventChance = Math.min(5, elapsedMin) * 0.025;
+      if (Math.random() < eventChance) {
+        let treasureText = "";
+        let hasAward = false;
+
+        const randAward = Math.random();
+        if (randAward < 0.8) {
+          const goldAmount = Math.floor(Math.random() * 21) + 10;
+          stats.coins = (stats.coins || 0) + goldAmount;
+
+          const template = typeof this.ctx.translate === "function" ? this.ctx.translate("petTreasureCoinsSpeech") : null;
+          const defaultText = "主人！我在桌角捡到了 {coins} 个金币喵！送给你~|看！我寻宝找到了 {coins} 金币，全都塞进钱包啦！";
+          const lines = (template || defaultText).split("|").filter(Boolean);
+          const rawLine = lines[Math.floor(Math.random() * lines.length)];
+          treasureText = rawLine.replace("{coins}", goldAmount);
+          hasAward = true;
+        } else {
+          if (!stats.inventory) {
+            stats.inventory = { "snack-fish": 0, "snack-drink": 0, "snack-catnip": 0 };
+          } else {
+            stats.inventory = { ...stats.inventory };
+          }
+          stats.inventory["snack-fish"] = (stats.inventory["snack-fish"] || 0) + 1;
+
+          const template = typeof this.ctx.translate === "function" ? this.ctx.translate("petTreasureSnackSpeech") : null;
+          const defaultText = "主人！我在抽屉里翻到了一个遗落的小鱼干喵！偷偷藏进你的背包啦~|发现好吃的！一个香喷喷的小鱼干，快收好！";
+          const lines = (template || defaultText).split("|").filter(Boolean);
+          treasureText = lines[Math.floor(Math.random() * lines.length)];
+          hasAward = true;
+        }
+
+        if (hasAward) {
+          if (this.ctx && typeof this.ctx.sendToRenderer === "function") {
+            this.ctx.sendToRenderer("show-speech", { text: treasureText, action: "happy" });
+          }
+          if (this.ctx && typeof this.ctx.playSound === "function") {
+            this.ctx.playSound("powerup");
+          }
+        }
+      }
+    }
+
     this.saveStats(stats);
 
     if (stats.affection < 20 && oldAffection >= 20) {
@@ -224,17 +276,57 @@ class VirtualPet {
     }
 
     // 深夜工作警告逻辑
-    const startHour = config.lateNightStartHour !== undefined ? config.lateNightStartHour : 23;
-    const endHour = config.lateNightEndHour !== undefined ? config.lateNightEndHour : 5;
-    const hour = new Date().getHours();
-    const isLateNight = hour >= startHour || hour < endHour;
-
     const activeThres = config.lateNightActiveThresholdMs !== undefined ? config.lateNightActiveThresholdMs : 300000;
     if (isLateNight && idleTime < activeThres) {
       const warningInterval = config.lateNightWarningIntervalMs !== undefined ? config.lateNightWarningIntervalMs : 900000;
       if (!this._lastLateNightWarningTime || now - this._lastLateNightWarningTime >= warningInterval) {
         this._lastLateNightWarningTime = now;
         this._sendLateNightWarning();
+      }
+    }
+
+    // ── 过劳与摸鱼警告逻辑 ──
+
+    // 1. 过劳警告逻辑 (超频 5 分钟，每 15 分钟触发一次)
+    const currentLevel = activityMonitor.getTypingLevel();
+    if (currentLevel === "hyperactive") {
+      if (!this._hyperactiveStartTime) {
+        this._hyperactiveStartTime = now;
+      } else if (now - this._hyperactiveStartTime >= 300000) {
+        if (!this._lastBurnoutWarningTime || now - this._lastBurnoutWarningTime >= 900000) {
+          this._lastBurnoutWarningTime = now;
+          if (this.ctx && typeof this.ctx.sendToRenderer === "function") {
+            const speech = this.getCustomLines(null, "petBurnoutSpeech");
+            const lines = speech.split("|").filter(Boolean);
+            const line = lines[Math.floor(Math.random() * lines.length)];
+            if (typeof this.ctx.playSound === "function") {
+              this.ctx.playSound("warning");
+            }
+            this.ctx.sendToRenderer("show-speech", { text: line, action: "exhausted", isWarning: true });
+          }
+        }
+      }
+    } else {
+      this._hyperactiveStartTime = null;
+    }
+
+    // 2. 摸鱼警告逻辑 (闲置 10 分钟且未开启免打扰，每 10 分钟触发一次)
+    if (!dnd) {
+      if (idleTime >= 600000) {
+        if (!this._lastSlackingWarningTime || now - this._lastSlackingWarningTime >= 600000) {
+          this._lastSlackingWarningTime = now;
+          if (this.ctx && typeof this.ctx.sendToRenderer === "function") {
+            const speech = this.getCustomLines(null, "petSlackingSpeech");
+            const lines = speech.split("|").filter(Boolean);
+            const line = lines[Math.floor(Math.random() * lines.length)];
+            if (typeof this.ctx.playSound === "function") {
+              this.ctx.playSound("warning");
+            }
+            this.ctx.sendToRenderer("show-speech", { text: line, action: "attention", isWarning: true });
+          }
+        }
+      } else {
+        this._lastSlackingWarningTime = 0;
       }
     }
   }

@@ -568,6 +568,7 @@ describe("prefs.validate", () => {
       togglePet: "CommandOrControl+Shift+Alt+C",
       permissionAllow: "CommandOrControl+Shift+Y",
       permissionDeny: "CommandOrControl+Shift+N",
+      feedQuickSnack: "CommandOrControl+Shift+Alt+F",
     });
   });
 
@@ -581,6 +582,7 @@ describe("prefs.validate", () => {
       togglePet: "CommandOrControl+K",
       permissionAllow: "CommandOrControl+Shift+Y",
       permissionDeny: "CommandOrControl+Shift+N",
+      feedQuickSnack: "CommandOrControl+Shift+Alt+F",
     });
   });
 
@@ -596,6 +598,7 @@ describe("prefs.validate", () => {
       togglePet: "CommandOrControl+Shift+Alt+C",
       permissionAllow: "CommandOrControl+Shift+Y",
       permissionDeny: "CommandOrControl+Shift+N",
+      feedQuickSnack: "CommandOrControl+Shift+Alt+F",
     });
   });
 
@@ -611,6 +614,7 @@ describe("prefs.validate", () => {
       togglePet: "CommandOrControl+K",
       permissionAllow: "CommandOrControl+Shift+Y",
       permissionDeny: "CommandOrControl+Shift+N",
+      feedQuickSnack: "CommandOrControl+Shift+Alt+F",
     });
   });
 
@@ -619,6 +623,20 @@ describe("prefs.validate", () => {
     assert.strictEqual(d.sessionStaleMs, 600000);
     assert.strictEqual(d.workingStaleMs, 300000);
     assert.strictEqual(d.detachedIdleStaleMs, 30000);
+  });
+
+  it("virtualPetStats normalizes stats and includes lastAllTasksRewardDate", () => {
+    const v = prefs.validate({
+      virtualPetStats: {
+        coins: 100,
+        lastAllTasksRewardDate: "2026-06-14",
+      },
+    });
+    assert.strictEqual(v.virtualPetStats.coins, 100);
+    assert.strictEqual(v.virtualPetStats.lastAllTasksRewardDate, "2026-06-14");
+
+    const v2 = prefs.validate({});
+    assert.strictEqual(v2.virtualPetStats.lastAllTasksRewardDate, "");
   });
 
   it("accepts sessionStaleMs=0 (disables idle-age cutoff)", () => {

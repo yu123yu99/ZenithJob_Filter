@@ -24,6 +24,7 @@ function createPetRuntime(options) {
   const translate = options.translate;
   const getClipboardText = options.getClipboardText;
   const isOnline = options.isOnline;
+  const playSound = options.playSound;
   const log = options.log || (() => {});
   const createClipboardWatcher = options.createClipboardWatcher || initClipboardWatcher;
   const setIntervalFn = options.setIntervalFn || setInterval;
@@ -175,6 +176,7 @@ function createPetRuntime(options) {
       settingsController,
       sendToRenderer,
       translate,
+      playSound,
     });
 
     unsubscribeVirtualPetConfig = settingsController.subscribeKey(

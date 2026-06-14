@@ -1655,3 +1655,69 @@ if (window.electronAPI.onGoldAuraChange) {
     updateCoinRain();
   });
 }
+
+// ── 满值亲密爱心雨与低亲密悲伤滤镜 ──
+if (typeof document !== "undefined" && document.head && !document.getElementById("renderer-sad-style")) {
+  const style = document.createElement("style");
+  style.id = "renderer-sad-style";
+  style.textContent = `
+    .is-sad-grayscale {
+      filter: grayscale(0.85) contrast(0.9);
+      transition: filter 0.8s ease;
+    }
+  `;
+  document.head.appendChild(style);
+}
+
+if (window.electronAPI && window.electronAPI.onVirtualPetStatsChange) {
+  window.electronAPI.onVirtualPetStatsChange((stats) => {
+    const affection = (stats && typeof stats.affection === "number") ? stats.affection : 50;
+    if (container) {
+      container.classList.toggle("is-sad-grayscale", affection < 10);
+    }
+  });
+}
+
+function showHeartShower() {
+  if (!container) return;
+  const count = 16;
+  const colors = ["#ff2a85", "#ff69b4", "#ffb6c1", "#ff1493", "#ff85a2"];
+
+  for (let i = 0; i < count; i++) {
+    const heart = document.createElement("span");
+    heart.textContent = "❤";
+    heart.style.position = "absolute";
+    heart.style.zIndex = "9999";
+    heart.style.left = "50%";
+    heart.style.top = "50%";
+    heart.style.transform = "translate(-50%, -50%) scale(0.5)";
+    heart.style.color = colors[Math.floor(Math.random() * colors.length)];
+    heart.style.fontSize = `${Math.floor(Math.random() * 12) + 14}px`;
+    heart.style.pointerEvents = "none";
+    heart.style.opacity = "1";
+    heart.style.transition = "all 1.2s cubic-bezier(0.25, 1, 0.5, 1)";
+
+    container.appendChild(heart);
+
+    const angle = Math.random() * Math.PI * 2;
+    const distance = Math.random() * 90 + 30;
+    const tx = Math.cos(angle) * distance;
+    const ty = Math.sin(angle) * distance - 80;
+
+    heart.offsetHeight; // trigger reflow
+
+    heart.style.transform = `translate(calc(-50% + ${tx}px), calc(-50% + ${ty}px)) scale(1.3) rotate(${Math.random() * 90 - 45}deg)`;
+    heart.style.opacity = "0";
+
+    setTimeout(() => {
+      heart.remove();
+    }, 1200);
+  }
+}
+
+if (window.electronAPI.onTriggerHeartShower) {
+  window.electronAPI.onTriggerHeartShower(() => {
+    showHeartShower();
+  });
+}
+

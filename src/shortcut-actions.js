@@ -25,6 +25,11 @@
       defaultAccelerator: "CommandOrControl+Shift+N",
       labelKey: "shortcutLabelPermissionDeny",
     }),
+    feedQuickSnack: Object.freeze({
+      persistent: true,
+      defaultAccelerator: "CommandOrControl+Shift+Alt+F",
+      labelKey: "shortcutLabelFeedQuickSnack",
+    }),
   });
 
   const SHORTCUT_ACTION_IDS = Object.freeze(Object.keys(SHORTCUT_ACTIONS));

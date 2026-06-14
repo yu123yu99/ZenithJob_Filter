@@ -19,10 +19,11 @@ const {
 
 describe("shortcut-actions metadata", () => {
   it("exposes all known shortcut action ids", () => {
-    assert.deepStrictEqual(SHORTCUT_ACTION_IDS, ["togglePet", "permissionAllow", "permissionDeny"]);
+    assert.deepStrictEqual(SHORTCUT_ACTION_IDS, ["togglePet", "permissionAllow", "permissionDeny", "feedQuickSnack"]);
     assert.strictEqual(SHORTCUT_ACTIONS.togglePet.persistent, true);
     assert.strictEqual(SHORTCUT_ACTIONS.permissionAllow.persistent, false);
     assert.strictEqual(SHORTCUT_ACTIONS.permissionDeny.persistent, false);
+    assert.strictEqual(SHORTCUT_ACTIONS.feedQuickSnack.persistent, true);
   });
 
   it("builds fresh default shortcut maps", () => {
@@ -33,6 +34,7 @@ describe("shortcut-actions metadata", () => {
       togglePet: "CommandOrControl+Shift+Alt+C",
       permissionAllow: "CommandOrControl+Shift+Y",
       permissionDeny: "CommandOrControl+Shift+N",
+      feedQuickSnack: "CommandOrControl+Shift+Alt+F",
     });
   });
 });
@@ -203,6 +205,7 @@ describe("normalizeShortcuts", () => {
         togglePet: "CommandOrControl+K",
         permissionAllow: "CommandOrControl+Shift+Y",
         permissionDeny: "CommandOrControl+Shift+N",
+        feedQuickSnack: "CommandOrControl+Shift+Alt+F",
       }
     );
   });
@@ -213,11 +216,13 @@ describe("normalizeShortcuts", () => {
         togglePet: "",
         permissionAllow: null,
         permissionDeny: undefined,
+        feedQuickSnack: null,
       }, getDefaultShortcuts()),
       {
         togglePet: null,
         permissionAllow: null,
         permissionDeny: null,
+        feedQuickSnack: null,
       }
     );
   });
@@ -244,6 +249,7 @@ describe("normalizeShortcuts", () => {
         togglePet: "CommandOrControl+K",
         permissionAllow: "CommandOrControl+Shift+Y",
         permissionDeny: "CommandOrControl+Shift+N",
+        feedQuickSnack: "CommandOrControl+Shift+Alt+F",
       }
     );
   });

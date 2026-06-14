@@ -383,7 +383,9 @@ const SCHEMA = {
       fatigue: 0,
       affection: 50,
       coins: 0,
+      inventory: { "snack-fish": 0, "snack-drink": 0, "snack-catnip": 0 },
       lastUpdateAt: Date.now(),
+      lastAllTasksRewardDate: "",
     }),
     normalize: normalizeVirtualPetStats,
   },
@@ -802,14 +804,30 @@ function normalizeVirtualPetConfig(val) {
 }
 
 function normalizeVirtualPetStats(val) {
-  const d = { hunger: 20, fatigue: 0, affection: 50, coins: 0, lastUpdateAt: Date.now() };
+  const d = {
+    hunger: 20,
+    fatigue: 0,
+    affection: 50,
+    coins: 0,
+    inventory: { "snack-fish": 0, "snack-drink": 0, "snack-catnip": 0 },
+    lastUpdateAt: Date.now(),
+    lastAllTasksRewardDate: ""
+  };
   if (!val || typeof val !== "object" || Array.isArray(val)) return d;
+  const rawInv = val.inventory || {};
+  const inventory = {
+    "snack-fish": typeof rawInv["snack-fish"] === "number" ? Math.max(0, rawInv["snack-fish"]) : 0,
+    "snack-drink": typeof rawInv["snack-drink"] === "number" ? Math.max(0, rawInv["snack-drink"]) : 0,
+    "snack-catnip": typeof rawInv["snack-catnip"] === "number" ? Math.max(0, rawInv["snack-catnip"]) : 0,
+  };
   return {
     hunger: typeof val.hunger === "number" ? Math.max(0, Math.min(100, val.hunger)) : 20,
     fatigue: typeof val.fatigue === "number" ? Math.max(0, Math.min(100, val.fatigue)) : 0,
     affection: typeof val.affection === "number" ? Math.max(0, Math.min(100, val.affection)) : 50,
     coins: typeof val.coins === "number" ? Math.max(0, val.coins) : 0,
+    inventory,
     lastUpdateAt: typeof val.lastUpdateAt === "number" ? val.lastUpdateAt : Date.now(),
+    lastAllTasksRewardDate: typeof val.lastAllTasksRewardDate === "string" ? val.lastAllTasksRewardDate : "",
   };
 }
 

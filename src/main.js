@@ -193,6 +193,7 @@ let lastHardwareBuddyStatusLogKey = "";
 let unsubscribeHardwareBuddySettings = null;
 const shortcutHandlers = {
   togglePet: () => togglePetVisibility(),
+  feedQuickSnack: () => handleFeedQuickSnack(),
 };
 const _settingsController = createSettingsController({
   prefsPath: PREFS_PATH,
@@ -289,13 +290,92 @@ function saveDashboardTasks(payload = {}) {
   }
   const tasks = normalizeTaskList(payload && payload.tasks);
   const nextDailyTasks = normalizeDailyTasks(_settingsController.get("dailyTasks") || {});
+
+  const prevTasks = nextDailyTasks[date] || [];
+
   if (tasks.length) {
     nextDailyTasks[date] = tasks;
   } else {
     delete nextDailyTasks[date];
   }
+
+  let newlyCompletedCount = 0;
+  for (const t of tasks) {
+    if (t.completed) {
+      const prev = prevTasks.find(pt => pt.id === t.id);
+      if (!prev || !prev.completed) {
+        newlyCompletedCount++;
+      }
+    }
+  }
+
+  let coinsEarned = newlyCompletedCount * 10;
+  let allTasksBonusCoins = 0;
+  let snackAwarded = null;
+
+  const currentStats = _settingsController.get("virtualPetStats") || {};
+  const nextStats = { ...currentStats };
+  if (!nextStats.inventory) {
+    nextStats.inventory = { "snack-fish": 0, "snack-drink": 0, "snack-catnip": 0 };
+  } else {
+    nextStats.inventory = { ...nextStats.inventory };
+  }
+
+  const todayKey = getDashboardTaskDateKey();
+  if (date === todayKey && tasks.length > 0 && tasks.every(t => t.completed)) {
+    if (nextStats.lastAllTasksRewardDate !== todayKey) {
+      nextStats.lastAllTasksRewardDate = todayKey;
+      allTasksBonusCoins = 50;
+
+      const rand = Math.random();
+      if (rand < 0.6) {
+        snackAwarded = "snack-fish";
+      } else if (rand < 0.9) {
+        snackAwarded = "snack-drink";
+      } else {
+        snackAwarded = "snack-catnip";
+      }
+      nextStats.inventory[snackAwarded] = (nextStats.inventory[snackAwarded] || 0) + 1;
+    }
+  }
+
+  if (coinsEarned > 0 || allTasksBonusCoins > 0) {
+    nextStats.coins = (nextStats.coins || 0) + coinsEarned + allTasksBonusCoins;
+    _settingsController.applyUpdate("virtualPetStats", nextStats);
+  }
+
   const result = _settingsController.applyUpdate("dailyTasks", nextDailyTasks);
-  const response = { status: "ok", date, tasks };
+  const response = {
+    status: "ok",
+    date,
+    tasks,
+    rewards: {
+      coinsEarned: coinsEarned + allTasksBonusCoins,
+      snackAwarded
+    }
+  };
+
+  const totalCoinsAwarded = coinsEarned + allTasksBonusCoins;
+  if (totalCoinsAwarded > 0) {
+    const soundToPlay = allTasksBonusCoins > 0 ? "powerup" : "confirm";
+    if (typeof playSound === "function") {
+      playSound(soundToPlay);
+    }
+
+    let speechText = "";
+    if (allTasksBonusCoins > 0) {
+      const snackNameKey = snackAwarded === "snack-fish" ? "snackFishName" : (snackAwarded === "snack-drink" ? "snackDrinkName" : "snackCatnipName");
+      const snackName = translate(snackNameKey) || (snackAwarded === "snack-fish" ? "小鱼干" : (snackAwarded === "snack-drink" ? "能量饮料" : "猫草"));
+      const template = translate("petAllTasksCompleteSpeech") || "太棒了！今日任务全部完成！获得额外 {coins} 金币和 {snack} 喵！🎉";
+      speechText = template.replace("{coins}", totalCoinsAwarded).replace("{snack}", snackName);
+    } else {
+      const template = translate("petTaskCompleteSpeech") || "完成任务！获得 {coins} 金币！继续加油喵~";
+      speechText = template.replace("{coins}", totalCoinsAwarded);
+    }
+
+    sendToRenderer("show-speech", { text: speechText, action: "happy" });
+  }
+
   if (result && typeof result.then === "function") {
     return result.then((resolved) => {
       if (!resolved || resolved.status !== "ok") return resolved;
@@ -826,10 +906,50 @@ function handlePetGame(gameType) {
 function handlePetAction(action) {
   if (doNotDisturb) return;
 
+  let snackId = null;
+  if (action && action.startsWith("feed-snack-")) {
+    snackId = action.substring("feed-snack-".length);
+  }
+
+  if (snackId) {
+    _settingsController.applyCommand("useSnack", { snackId })
+      .then((res) => {
+        if (res && res.status === "ok") {
+          if (typeof rebuildAllMenus === "function") rebuildAllMenus();
+
+          const snackNames = {
+            "snack-fish": translate("snackFishName") || "小鱼干",
+            "snack-drink": translate("snackDrinkName") || "能量饮料",
+            "snack-catnip": translate("snackCatnipName") || "猫草",
+          };
+          const snackEffects = {
+            "snack-fish": translate("effectFish") || "饥饿度 -35, 亲密度 +2",
+            "snack-drink": translate("effectDrink") || "疲劳度 -30, 饥饿度 -10, 亲密度 +5",
+            "snack-catnip": translate("effectCatnip") || "亲密度 +30, 疲劳度 -15",
+          };
+          const text = (translate("toastSnackUsed") || "成功使用了{name}！{effect}")
+            .replace("{name}", snackNames[snackId])
+            .replace("{effect}", snackEffects[snackId]);
+
+          setState("attention");
+          resetSoundCooldown();
+          playSound("confirm");
+          sendToRenderer("show-speech", { text, action: "feed", snackId });
+        }
+      })
+      .catch((err) => {
+        console.error("Failed to use snack via tray/shortcut:", err);
+      });
+    return;
+  }
+
   let reaction = "attention";
   if (action === "pet") {
     const res = virtualPet.pet();
     reaction = res.reaction || "attention";
+    if (res.stats && res.stats.affection >= 100) {
+      sendToRenderer("trigger-heart-shower");
+    }
   } else if (action === "feed") {
     const res = virtualPet.feed();
     reaction = res.reaction || "attention";
@@ -874,6 +994,26 @@ function handlePetAction(action) {
     const lines = translate(action === "pet" ? "petLines" : "feedLines").split("|");
     const line = lines[Math.floor(Math.random() * lines.length)];
     sendToRenderer("show-speech", { text: line, action });
+  }
+}
+
+function handleFeedQuickSnack() {
+  if (doNotDisturb) return;
+
+  const stats = virtualPet.getStats();
+  const inventory = stats.inventory || { "snack-fish": 0, "snack-drink": 0, "snack-catnip": 0 };
+  const snackOrder = ["snack-fish", "snack-drink", "snack-catnip"];
+
+  let targetSnackId = null;
+  for (const snackId of snackOrder) {
+    if ((inventory[snackId] || 0) > 0) {
+      targetSnackId = snackId;
+      break;
+    }
+  }
+
+  if (targetSnackId) {
+    handlePetAction("feed-snack-" + targetSnackId);
   }
 }
 
@@ -3322,6 +3462,9 @@ function createWindow() {
   _settingsController.subscribeKey("enableGoldAura", (value) => {
     sendToRenderer("gold-aura-change", value);
   });
+  _settingsController.subscribeKey("virtualPetStats", (stats) => {
+    sendToRenderer("virtual-pet-stats-change", stats);
+  });
   // Wait for renderer to be ready before sending initial state
   // If hooks arrived during startup, respect them instead of forcing idle
   // Also handles crash recovery (render-process-gone → reload)
@@ -3332,6 +3475,7 @@ function createWindow() {
     sendToRenderer("theme-config", themeRuntime.getRendererConfig());
     sendToRenderer("viewport-offset", petWindowRuntime.getViewportOffsetY());
     sendToRenderer("gold-aura-change", _settingsController.get("enableGoldAura"));
+    sendToRenderer("virtual-pet-stats-change", _settingsController.get("virtualPetStats"));
     if (themeRuntime.isReloadInProgress()) return;
     syncRendererStateAfterLoad();
   });
@@ -3613,6 +3757,7 @@ if (!gotTheLock) {
       },
       isOnline: () => net.isOnline(),
       log: (message) => focusLog(message),
+      playSound: (name) => playSound(name),
     });
     petRuntime.start();
 

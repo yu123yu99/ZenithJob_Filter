@@ -1277,9 +1277,9 @@ function unlockTheme(payload, deps) {
 function buySnack(payload, deps) {
   const snackId = payload && payload.snackId;
   const snacks = {
-    "snack-fish": { price: 10, hungerReduce: 35, fatigueReduce: 0, affectionGain: 2 },
-    "snack-drink": { price: 25, hungerReduce: 10, fatigueReduce: 30, affectionGain: 5 },
-    "snack-catnip": { price: 50, hungerReduce: 0, fatigueReduce: 15, affectionGain: 30 },
+    "snack-fish": { price: 10 },
+    "snack-drink": { price: 25 },
+    "snack-catnip": { price: 50 },
   };
 
   const snack = snacks[snackId];
@@ -1292,16 +1292,68 @@ function buySnack(payload, deps) {
     return { status: "error", message: "Virtual pet system is disabled." };
   }
 
-  const stats = snapshot.virtualPetStats || { hunger: 20, fatigue: 0, affection: 50, coins: 0 };
+  const stats = snapshot.virtualPetStats || { coins: 0, inventory: {} };
   const coins = typeof stats.coins === "number" ? stats.coins : 0;
 
   if (coins < snack.price) {
     return { status: "error", message: `Insufficient coins. You need ${snack.price} coins, but you only have ${coins}!` };
   }
 
+  const inventory = stats.inventory || { "snack-fish": 0, "snack-drink": 0, "snack-catnip": 0 };
+  const nextInventory = {
+    ...inventory,
+    [snackId]: (typeof inventory[snackId] === "number" ? inventory[snackId] : 0) + 1
+  };
+
   const nextStats = {
     ...stats,
     coins: coins - snack.price,
+    inventory: nextInventory,
+    lastUpdateAt: Date.now()
+  };
+
+  return {
+    status: "ok",
+    commit: {
+      virtualPetStats: nextStats
+    }
+  };
+}
+
+function useSnack(payload, deps) {
+  const snackId = payload && payload.snackId;
+  const snacks = {
+    "snack-fish": { hungerReduce: 35, fatigueReduce: 0, affectionGain: 2 },
+    "snack-drink": { hungerReduce: 10, fatigueReduce: 30, affectionGain: 5 },
+    "snack-catnip": { hungerReduce: 0, fatigueReduce: 15, affectionGain: 30 },
+  };
+
+  const snack = snacks[snackId];
+  if (!snack) {
+    return { status: "error", message: `Unsupported snackId: ${snackId}` };
+  }
+
+  const snapshot = (deps && deps.snapshot) || {};
+  if (snapshot.virtualPetEnabled === false) {
+    return { status: "error", message: "Virtual pet system is disabled." };
+  }
+
+  const stats = snapshot.virtualPetStats || { hunger: 20, fatigue: 0, affection: 50, inventory: {} };
+  const inventory = stats.inventory || { "snack-fish": 0, "snack-drink": 0, "snack-catnip": 0 };
+  const count = typeof inventory[snackId] === "number" ? inventory[snackId] : 0;
+
+  if (count <= 0) {
+    return { status: "error", message: `No ${snackId} in inventory!` };
+  }
+
+  const nextInventory = {
+    ...inventory,
+    [snackId]: count - 1
+  };
+
+  const nextStats = {
+    ...stats,
+    inventory: nextInventory,
     hunger: Math.max(0, (typeof stats.hunger === "number" ? stats.hunger : 20) - snack.hungerReduce),
     fatigue: Math.max(0, (typeof stats.fatigue === "number" ? stats.fatigue : 0) - snack.fatigueReduce),
     affection: Math.min(100, (typeof stats.affection === "number" ? stats.affection : 50) + snack.affectionGain),
@@ -1313,6 +1365,132 @@ function buySnack(payload, deps) {
     commit: {
       virtualPetStats: nextStats
     }
+  };
+}
+
+function sellSnack(payload, deps) {
+  const snackId = payload && payload.snackId;
+  const snacks = {
+    "snack-fish": { refund: 5 },
+    "snack-drink": { refund: 12 },
+    "snack-catnip": { refund: 25 },
+  };
+
+  const snack = snacks[snackId];
+  if (!snack) {
+    return { status: "error", message: `Unsupported snackId: ${snackId}` };
+  }
+
+  const snapshot = (deps && deps.snapshot) || {};
+  if (snapshot.virtualPetEnabled === false) {
+    return { status: "error", message: "Virtual pet system is disabled." };
+  }
+
+  const stats = snapshot.virtualPetStats || { hunger: 20, fatigue: 0, affection: 50, coins: 0, inventory: {} };
+  const inventory = stats.inventory || { "snack-fish": 0, "snack-drink": 0, "snack-catnip": 0 };
+  const count = typeof inventory[snackId] === "number" ? inventory[snackId] : 0;
+
+  if (count <= 0) {
+    return { status: "error", message: `No ${snackId} in inventory to sell!` };
+  }
+
+  const nextInventory = {
+    ...inventory,
+    [snackId]: count - 1
+  };
+
+  const nextStats = {
+    ...stats,
+    coins: (typeof stats.coins === "number" ? stats.coins : 0) + snack.refund,
+    inventory: nextInventory,
+    lastUpdateAt: Date.now()
+  };
+
+  return {
+    status: "ok",
+    commit: {
+      virtualPetStats: nextStats
+    }
+  };
+}
+
+function luckyDraw(payload, deps) {
+  const snapshot = (deps && deps.snapshot) || {};
+  if (snapshot.virtualPetEnabled === false) {
+    return { status: "error", message: "Virtual pet system is disabled." };
+  }
+
+  const stats = snapshot.virtualPetStats || { coins: 0, inventory: {} };
+  const coins = typeof stats.coins === "number" ? stats.coins : 0;
+
+  if (coins < 10) {
+    return { status: "error", message: "Insufficient coins. You need 10 coins to make a wish!" };
+  }
+
+  const rand = Math.random();
+  let type = "";
+  let rewardName = "";
+  const nextStats = { ...stats };
+  let nextUnlockedThemes = null;
+
+  if (rand < 0.5) {
+    type = "snack-fish";
+    rewardName = "🐟 小鱼干";
+    const inventory = stats.inventory || { "snack-fish": 0, "snack-drink": 0, "snack-catnip": 0 };
+    nextStats.inventory = {
+      ...inventory,
+      "snack-fish": (inventory["snack-fish"] || 0) + 1
+    };
+    nextStats.coins = coins - 10;
+  } else if (rand < 0.75) {
+    type = "snack-drink";
+    rewardName = "⚡ 能量饮料";
+    const inventory = stats.inventory || { "snack-fish": 0, "snack-drink": 0, "snack-catnip": 0 };
+    nextStats.inventory = {
+      ...inventory,
+      "snack-drink": (inventory["snack-drink"] || 0) + 1
+    };
+    nextStats.coins = coins - 10;
+  } else if (rand < 0.90) {
+    type = "snack-catnip";
+    rewardName = "🌿 猫草";
+    const inventory = stats.inventory || { "snack-fish": 0, "snack-drink": 0, "snack-catnip": 0 };
+    nextStats.inventory = {
+      ...inventory,
+      "snack-catnip": (inventory["snack-catnip"] || 0) + 1
+    };
+    nextStats.coins = coins - 10;
+  } else if (rand < 0.98) {
+    type = "coins";
+    rewardName = "🪙 30金币";
+    nextStats.coins = coins - 10 + 30;
+  } else {
+    type = "gold-effect";
+    const unlocked = snapshot.unlockedThemes || [];
+    if (!unlocked.includes("gold-effect")) {
+      rewardName = "✨ 至尊黄金特效";
+      nextUnlockedThemes = [...unlocked, "gold-effect"];
+      nextStats.coins = coins - 10;
+    } else {
+      rewardName = "🪙 50金币 (已拥有黄金特效折现)";
+      nextStats.coins = coins - 10 + 50;
+    }
+  }
+
+  nextStats.lastUpdateAt = Date.now();
+
+  const commit = {
+    virtualPetStats: nextStats
+  };
+  if (nextUnlockedThemes) {
+    commit.unlockedThemes = nextUnlockedThemes;
+  }
+
+  return {
+    status: "ok",
+    type,
+    rewardName,
+    commit
   };
 }
 
@@ -1395,12 +1573,18 @@ function getIntegrationsStatus(payload, deps) {
 
 unlockTheme.lockKey = "virtualPetStats";
 buySnack.lockKey = "virtualPetStats";
+useSnack.lockKey = "virtualPetStats";
+sellSnack.lockKey = "virtualPetStats";
+luckyDraw.lockKey = "virtualPetStats";
 installIntegration.lockKey = "agentIntegrationCleanup";
 uninstallIntegration.lockKey = "agentIntegrationCleanup";
 
 const commandRegistry = {
   unlockTheme,
   buySnack,
+  useSnack,
+  sellSnack,
+  luckyDraw,
   installIntegration,
   uninstallIntegration,
   getIntegrationsStatus,

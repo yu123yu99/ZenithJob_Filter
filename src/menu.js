@@ -171,14 +171,55 @@ module.exports = function initMenu(ctx) {
       (() => {
         const stats = virtualPet.getStats();
         const enabled = virtualPet.isEnabled();
-        return {
-          label: enabled ? `${t("feedPet")} (🍗 ${Math.round(100 - stats.hunger)}%)` : t("feedPet"),
-          enabled: !ctx.doNotDisturb,
-          click: () => {
-            if (typeof ctx.handlePetAction === "function") {
-              ctx.handlePetAction("feed");
+        const inventory = stats.inventory || {
+          "snack-fish": 0,
+          "snack-drink": 0,
+          "snack-catnip": 0,
+        };
+
+        const submenuItems = [
+          {
+            label: `${t("feedPet") || "餵食 (普通)"} (🍗 ${Math.round(100 - stats.hunger)}%)`,
+            click: () => {
+              if (typeof ctx.handlePetAction === "function") {
+                ctx.handlePetAction("feed");
+              }
             }
           },
+          { type: "separator" },
+          {
+            label: `🐟 ${t("snackFishName") || "小鱼干"} (${inventory["snack-fish"] || 0})`,
+            enabled: (inventory["snack-fish"] || 0) > 0,
+            click: () => {
+              if (typeof ctx.handlePetAction === "function") {
+                ctx.handlePetAction("feed-snack-snack-fish");
+              }
+            }
+          },
+          {
+            label: `⚡ ${t("snackDrinkName") || "能量饮料"} (${inventory["snack-drink"] || 0})`,
+            enabled: (inventory["snack-drink"] || 0) > 0,
+            click: () => {
+              if (typeof ctx.handlePetAction === "function") {
+                ctx.handlePetAction("feed-snack-snack-drink");
+              }
+            }
+          },
+          {
+            label: `🌿 ${t("snackCatnipName") || "猫草"} (${inventory["snack-catnip"] || 0})`,
+            enabled: (inventory["snack-catnip"] || 0) > 0,
+            click: () => {
+              if (typeof ctx.handlePetAction === "function") {
+                ctx.handlePetAction("feed-snack-snack-catnip");
+              }
+            }
+          }
+        ];
+
+        return {
+          label: enabled ? `${t("feedPet")} (🍗 ${Math.round(100 - stats.hunger)}%)` : t("feedPet"),
+          enabled: enabled && !ctx.doNotDisturb,
+          submenu: submenuItems
         };
       })(),
       {
@@ -449,7 +490,7 @@ module.exports = function initMenu(ctx) {
     const stats = virtualPet.getStats();
     const enabled = virtualPet.isEnabled();
     const statusLabel = enabled
-      ? `🐾 ${t("petStatusLabel") || "宠物状态"}: ❤️ ${Math.round(stats.affection)}% | 🍗 ${Math.round(100 - stats.hunger)}% | ⚡ ${Math.round(100 - stats.fatigue)}%`
+      ? `🐾 ${t("petStatusLabel") || "宠物状态"}: 🪙 ${stats.coins || 0} | ❤️ ${Math.round(stats.affection)}% | 🍗 ${Math.round(100 - stats.hunger)}% | ⚡ ${Math.round(100 - stats.fatigue)}%`
       : `🐾 ${t("petStatusLabel") || "宠物状态"}: ${t("petDisabled") || "未启用"}`;
 
     const template = [
@@ -482,14 +523,55 @@ module.exports = function initMenu(ctx) {
       (() => {
         const stats = virtualPet.getStats();
         const enabled = virtualPet.isEnabled();
-        return {
-          label: enabled ? `${t("feedPet")} (🍗 ${Math.round(100 - stats.hunger)}%)` : t("feedPet"),
-          enabled: !ctx.doNotDisturb,
-          click: () => {
-            if (typeof ctx.handlePetAction === "function") {
-              ctx.handlePetAction("feed");
+        const inventory = stats.inventory || {
+          "snack-fish": 0,
+          "snack-drink": 0,
+          "snack-catnip": 0,
+        };
+
+        const submenuItems = [
+          {
+            label: `${t("feedPet") || "餵食 (普通)"} (🍗 ${Math.round(100 - stats.hunger)}%)`,
+            click: () => {
+              if (typeof ctx.handlePetAction === "function") {
+                ctx.handlePetAction("feed");
+              }
             }
           },
+          { type: "separator" },
+          {
+            label: `🐟 ${t("snackFishName") || "小鱼干"} (${inventory["snack-fish"] || 0})`,
+            enabled: (inventory["snack-fish"] || 0) > 0,
+            click: () => {
+              if (typeof ctx.handlePetAction === "function") {
+                ctx.handlePetAction("feed-snack-snack-fish");
+              }
+            }
+          },
+          {
+            label: `⚡ ${t("snackDrinkName") || "能量饮料"} (${inventory["snack-drink"] || 0})`,
+            enabled: (inventory["snack-drink"] || 0) > 0,
+            click: () => {
+              if (typeof ctx.handlePetAction === "function") {
+                ctx.handlePetAction("feed-snack-snack-drink");
+              }
+            }
+          },
+          {
+            label: `🌿 ${t("snackCatnipName") || "猫草"} (${inventory["snack-catnip"] || 0})`,
+            enabled: (inventory["snack-catnip"] || 0) > 0,
+            click: () => {
+              if (typeof ctx.handlePetAction === "function") {
+                ctx.handlePetAction("feed-snack-snack-catnip");
+              }
+            }
+          }
+        ];
+
+        return {
+          label: enabled ? `${t("feedPet")} (🍗 ${Math.round(100 - stats.hunger)}%)` : t("feedPet"),
+          enabled: enabled && !ctx.doNotDisturb,
+          submenu: submenuItems
         };
       })(),
       {
