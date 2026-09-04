@@ -28,6 +28,8 @@ contextBridge.exposeInMainWorld("electronAPI", {
   onGoldAuraChange: (cb) => ipcRenderer.on("gold-aura-change", (_, enabled) => cb(enabled)),
   onVirtualPetStatsChange: (cb) => ipcRenderer.on("virtual-pet-stats-change", (_, stats) => cb(stats)),
   onTriggerHeartShower: (cb) => ipcRenderer.on("trigger-heart-shower", () => cb()),
+  // Weather snapshot (from src/weather-bridge.js, pushed every 30min).
+  onWeatherSnapshot: (cb) => ipcRenderer.on("weather:snapshot", (_, snap) => cb(snap)),
   // Sound playback (from main)
   onPreloadSounds: (cb) => ipcRenderer.on("preload-sounds", (_, payload) => cb(payload)),
   onPlaySound: (cb) => ipcRenderer.on("play-sound", (_, payload) => cb(payload)),

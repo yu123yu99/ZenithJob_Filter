@@ -26,6 +26,7 @@
     "check:syntax": "node scripts/check-js-syntax.js",
     "test": "node test/run-tests.js",
     "test:coverage": "node test/run-tests.js --coverage",
+    "check:coverage": "node scripts/check-coverage-regression.js --update-baseline",
     "create-theme": "node scripts/create-theme.js",
     "export-agent-icons": "node scripts/export-agent-icons.js",
     "install:claude-hooks": "node hooks/install.js",

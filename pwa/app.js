@@ -174,6 +174,18 @@
 
   // === ConnectionManager ===
 
+  // Heartbeat: ping the desktop every 25s; expect a pong within 60s, else
+  // treat the link as half-open and reconnect. The desktop-side `ws.Server`
+  // answers application-level ping frames with `clawd-pong`. Lower-level
+  // ws pings can be stripped by some proxies, so we add a redundant
+  // application-layer check.
+  var HEARTBEAT_TEXT = {
+    ping: "clawd-ping",
+    pong: "clawd-pong",
+  };
+  var HEARTBEAT_INTERVAL_MS = 25000;
+  var HEARTBEAT_TIMEOUT_MS = 60000;
+
   class ConnectionManager {
     constructor() {
       this.ws = null; this.config = null;
@@ -182,8 +194,32 @@
       this.retryCount = 0;
       this.onStateChange = null; this.onMessage = null; this.onDisconnected = null;
       this._hiddenAt = 0;
+      this._heartbeatTimer = null;
+      this._heartbeatDeadline = 0;
       this._bindVisibility();
     }
+
+    _startHeartbeat() {
+      this._stopHeartbeat();
+      this._heartbeatDeadline = Date.now() + HEARTBEAT_TIMEOUT_MS;
+      this._heartbeatTimer = setInterval(function () {
+        if (!self || !self.ws || self.ws.readyState !== WebSocket.OPEN) return;
+        try { self.ws.send(HEARTBEAT_TEXT.ping); } catch {}
+        if (Date.now() > self._heartbeatDeadline) {
+          log("Heartbeat timeout — closing socket to force reconnect");
+          try { self.ws.close(); } catch {}
+        }
+      }, HEARTBEAT_INTERVAL_MS);
+    }
+
+    _stopHeartbeat() {
+      if (this._heartbeatTimer) {
+        clearInterval(this._heartbeatTimer);
+        this._heartbeatTimer = null;
+      }
+    }
+
+    _noteHeartbeat() { this._heartbeatDeadline = Date.now() + HEARTBEAT_TIMEOUT_MS; }
 
     connect(config) {
       this.config = config;
@@ -217,13 +253,17 @@
         // Dismiss any persistent toasts (e.g. retry hint)
         var persisted = document.querySelectorAll(".toast-persist");
         for (var i = 0; i < persisted.length; i++) { persisted[i].remove(); }
+        self._startHeartbeat();
       };
       socket.onmessage = function(event) {
         if (socket !== self.ws) return;
-        try { var msg = JSON.parse(event.data); if (self.onMessage) self.onMessage(msg); } catch {}
+        var raw = (event && event.data) != null ? String(event.data) : "";
+        if (raw === HEARTBEAT_TEXT.pong) { self._noteHeartbeat(); return; }
+        try { var msg = JSON.parse(raw); if (self.onMessage) self.onMessage(msg); } catch {}
       };
       socket.onclose = function(event) {
         if (socket !== self.ws) return; // stale socket — ignore
+        self._stopHeartbeat();
         if (event.code === 1008) { self._setState("auth_failed"); log("Auth failed"); showToast("Token 已过期，请重新连接", "error"); return; }
         if (connected) log("Disconnected (code: " + event.code + ")");
         if (self.onDisconnected) self.onDisconnected();

@@ -149,6 +149,10 @@ contextBridge.exposeInMainWorld("doctor", {
   getReport: () => ipcRenderer.invoke("doctor:get-report"),
   testConnection: (durationMs) => ipcRenderer.invoke("doctor:test-connection", { durationMs }),
   openClawdLog: () => ipcRenderer.invoke("doctor:open-clawd-log"),
+  getCrashes: (limit) => ipcRenderer.invoke("doctor:get-crashes", { limit }),
+  clearCrashes: () => ipcRenderer.invoke("doctor:clear-crashes"),
+  getUsage: (days) => ipcRenderer.invoke("doctor:get-usage", { days }),
+  clearUsage: () => ipcRenderer.invoke("doctor:clear-usage"),
 });
 
 // ── Remote SSH (Phase 2) ──

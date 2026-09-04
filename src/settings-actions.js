@@ -358,6 +358,26 @@ const updateRegistry = {
   // updates `theme` and `themeVariant` separately.
   themeVariant: requirePlainObject("themeVariant"),
 
+  // Festival auto-swap (src/festival-swap.js). Pure validator — startup
+  // reads the current value when computing the resolved variant, and the
+  // General settings tab flips this without any side effect.
+  festivalAutoSwap: requireBoolean("festivalAutoSwap"),
+
+  // Custom festival table. Validated as an array of plain objects with
+  // id/label/themeVariant/start/end keys (any subset is OK). Empty array
+  // means "use only built-ins".
+  customFestivals(value) {
+    if (!Array.isArray(value)) {
+      return { status: "error", message: "customFestivals must be an array" };
+    }
+    for (const f of value) {
+      if (!f || typeof f !== "object") {
+        return { status: "error", message: "customFestivals entries must be objects" };
+      }
+    }
+    return { status: "ok" };
+  },
+
   // Remote SSH profile store. Plain validator — actual CRUD goes through
   // commandRegistry below to keep id-uniqueness, default-fill, and
   // monotonic createdAt logic in one place. The validator only ensures the

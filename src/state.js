@@ -9,6 +9,13 @@ const {
   getStatePriority,
   resolveDisplayStateFromSessions,
 } = require("./state-priority");
+// Optional bridge to the state-throttle module. We do NOT activate the gate
+// by default because state.js already enforces MIN_DISPLAY_MS ("minimum
+// display time") which serves the same role as priority-gated throttling.
+// The bridge is wired only when the caller explicitly passes
+// `ctx.useStateThrottleBridge = true` — opt-in to keep behaviour identical
+// for existing tests.
+const { wrapStateApplier: wrapStateThrottle } = require("./state-throttle-bridge");
 const {
   buildStateBindings,
   hasOwnVisualFiles: hasOwnVisualFilesWithBindings,
@@ -38,6 +45,17 @@ const {
 const { getAgentIconUrl } = require("./state-agent-icons");
 
 module.exports = function initState(ctx) {
+
+// ── Optional throttle bridge (state-throttle-bridge.js) ────────────────
+// Disabled by default. When `ctx.useStateThrottleBridge === true`, every
+// applyState() call passes through a priority-gated wrapper. See
+// state-throttle-bridge.js for the rank derivation.
+const throttleBridge = ctx.useStateThrottleBridge
+  ? wrapStateThrottle((s) => s, {
+      lockMs: ctx.throttleLockMs,
+      sleepLockMs: ctx.throttleSleepLockMs,
+    })
+  : null;
 
 const _getCursor = ctx.getCursorScreenPoint || (screen ? () => screen.getCursorScreenPoint() : null);
 const _kill = ctx.processKill || process.kill.bind(process);
@@ -453,6 +471,14 @@ function normalizeApplyStateOptions(state, options = {}) {
 
 function applyState(state, svgOverride, options = {}) {
   const applyOptions = normalizeApplyStateOptions(state, options);
+  // Opt-in throttle gate. Disabled by default because state.js's existing
+  // MIN_DISPLAY_MS ("minimum display time") plays a similar role and we
+  // don't want to change behaviour for existing tests. To activate, pass
+  // `ctx.useStateThrottleBridge = true` at init time. The gate is built
+  // once per call site below so it's free to enable/disable.
+  if (ctx.useStateThrottleBridge && throttleBridge && !throttleBridge(state)) {
+    return;
+  }
   // Phase 3b: user-disabled oneshot state — skip visual + sound, fall back to
   // whatever resolveDisplayState picks (usually working/idle). Gate lives at
   // applyState() top so it catches all three paths that reach here:

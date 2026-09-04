@@ -64,6 +64,48 @@ const { focusCodexThreadTarget } = require("./session-focus-handoff");
 const { isSessionInProgress } = require("./state-session-snapshot");
 const { getAllAgents } = require("../agents/registry");
 
+// ── Lifecycle guards: single-instance + crash telemetry ──────────────────
+// Installed before any window/IPC setup so race conditions and crashes are
+// caught from the very first tick.
+const { initInstanceLock } = require("./instance-lock");
+const { installCrashWatchers } = require("./error-watch");
+const usageStats = require("./usage-stats");
+// ── Weather ticker ────────────────────────────────────────────────────
+// Bridges src/weather.js into the renderer. Pushed snapshots include
+// `condition`, `temperatureC`, `mood`, `describe.emoji` etc. so the
+// renderer can show a small weather chip without re-implementing the
+// condition-to-icon mapping. See src/weather-bridge.js.
+const weatherBridge = require("./weather-bridge");
+const weather = require("./weather");
+const { registerWeatherIpc } = require("./weather-ipc");
+let _stopWeatherTicker = null;
+
+installCrashWatchers(() => ({
+  stage: "startup",
+  argv: process.argv.slice(0, 4),
+  cwd: process.cwd(),
+}));
+
+const tookTheLock = initInstanceLock(app, {
+  onSecondInstance: () => {
+    // Bring the existing window to the foreground (best-effort).
+    try {
+      const wins = BrowserWindow.getAllWindows();
+      for (const w of wins) {
+        if (!w.isDestroyed() && w.isVisible()) {
+          if (typeof w.show === "function") w.show();
+          if (typeof w.focus === "function") w.focus();
+        }
+      }
+    } catch {}
+  },
+});
+if (!tookTheLock) {
+  // app.quit() was called from inside initInstanceLock; nothing else to do.
+  module.exports = {};
+  return;
+}
+
 // ── Autoplay policy: allow sound playback without user gesture ──
 // MUST be set before any BrowserWindow is created (before app.whenReady)
 app.commandLine.appendSwitch("autoplay-policy", "no-user-gesture-required");
@@ -572,6 +614,43 @@ const _initialVariantMap = _settingsController.get("themeVariant") || {};
 let _requestedVariantId = _initialVariantMap[_requestedThemeId] || "default";
 const _initialThemeOverrides = _settingsController.get("themeOverrides") || {};
 let _requestedThemeOverrides = _initialThemeOverrides[_requestedThemeId] || null;
+
+// ── Festival variant override ───────────────────────────────────────
+// If the user has festivalAutoSwap enabled AND today is inside a
+// configured festival window AND the active theme declares the matching
+// variant, override `_requestedVariantId` so the pet wears the holiday
+// outfit on boot. The user's stored themeVariant[themeId] is preserved
+// — we never overwrite it; we only re-resolve the variant for this
+// session. This keeps switching back to the default variant effortless
+// (just disable festivalAutoSwap).
+const _festivalPrefs = {
+  enabled: _settingsController.get("festivalAutoSwap") !== false,
+  customFestivals: _settingsController.get("customFestivals") || [],
+  fallbackVariant: _initialVariantMap[_requestedThemeId] || "default",
+};
+try {
+  const _manifest = themeLoader._resolveAssetPath
+    ? null
+    : null;
+  // Read the manifest without re-implementing theme-loader internals.
+  const _rawManifest = (() => {
+    try { return themeLoader.getThemeMetadata(_requestedThemeId); }
+    catch { return null; }
+  })();
+  if (_festivalPrefs.enabled && _rawManifest) {
+    const _resolved = themeLoader.resolveFestivalVariant(
+      _rawManifest,
+      _festivalPrefs,
+      new Date()
+    );
+    if (_resolved && _resolved.variantId) {
+      _requestedVariantId = _resolved.variantId;
+    }
+  }
+} catch (err) {
+  // Fail soft — never block startup on a festival misconfiguration.
+  safeConsoleError("festival variant resolution failed", err && err.message);
+}
 let _startupCodexPetSyncSummary = codexPetMain.syncThemes(_requestedThemeId);
 if (codexPetMain.summaryHasActiveOrphan(_startupCodexPetSyncSummary, _requestedThemeId)) {
   const orphanThemeId = _requestedThemeId;
@@ -1805,6 +1884,15 @@ ipcMain.on("sound-playback-error", (_event, payload) => {
     ? payload.message.replace(/\s+/g, " ").slice(0, 240)
     : "unknown";
   sessionLog(`sound playback error phase=${phase || "unknown"} message=${message || "unknown"}`);
+  // Best-effort usage accounting. Failures here must not crash the IPC.
+  try {
+    usageStats.recordError({
+      agent: "renderer",
+      message: `${phase}: ${message}`,
+    });
+  } catch (err) {
+    safeConsoleError("usageStats.recordError failed", err && err.message);
+  }
 });
 
 function focusLog(msg) {
@@ -3139,6 +3227,12 @@ registerDoctorIpc({
   getLocale: () => _settingsController.get("lang") || "en",
 });
 
+// ── Weather IPC (weather-ipc.js) ──
+// Two channels: get-snapshot for the renderer chip / Doctor card, and
+// clear-location for the user's "forget my city" control. Settings flow
+// (setCachedLocation) is invoked separately through the renderer.
+registerWeatherIpc(ipcMain, () => _settingsController.getSnapshot());
+
 // ── Remote SSH (Phase 2) ──
 //
 // Runtime owner of background SSH tunnels. Profile CRUD goes through
@@ -3478,6 +3572,19 @@ function createWindow() {
     sendToRenderer("virtual-pet-stats-change", _settingsController.get("virtualPetStats"));
     if (themeRuntime.isReloadInProgress()) return;
     syncRendererStateAfterLoad();
+    // Start the weather ticker once the renderer is alive. Stop the
+    // previous one first (renderer reloads are common during dev).
+    if (_stopWeatherTicker) {
+      try { _stopWeatherTicker(); } catch {}
+      _stopWeatherTicker = null;
+    }
+    _stopWeatherTicker = weatherBridge.startWeatherTicker({
+      push: (snap) => sendToRenderer("weather:snapshot", snap),
+      getOpts: () => ({
+        cachedLocation: weather.getCachedLocation(),
+        timezone: _settingsController.get("timezone") || "system",
+      }),
+    });
   });
 
   // ── Crash recovery: renderer process can die from <object> churn ──
@@ -3516,6 +3623,14 @@ function getNearestWorkArea(cx, cy) {
 
 function clampToScreenVisual(x, y, w, h, options = {}) { return petWindowRuntime.clampToScreenVisual(x, y, w, h, options); }
 function clampToScreen(x, y, w, h) { return petWindowRuntime.clampToScreen(x, y, w, h); }
+
+// Strict "stay inside one display" clamp — used during display topology
+// changes so the pet never straddles two monitors even momentarily.
+function clampToVisibleDisplay(rect, preferredDisplayId) {
+  return petWindowRuntime.clampToVisibleDisplay
+    ? petWindowRuntime.clampToVisibleDisplay(rect, preferredDisplayId)
+    : rect;
+}
 
 function computeFinalDragBounds(bounds, size, clampPosition = clampToScreenVisual) {
   return petWindowRuntime.computeFinalDragBounds(bounds, size, clampPosition);

@@ -36,7 +36,35 @@ jobs:
         run: npm run check:syntax
 
       - name: Run tests with coverage gates
-        run: npm run test:coverage
+        run: |
+          npm run test:coverage 2>&1 | tee test.log
+          # Also emit the per-file coverage summary to a text file so the
+          # check-coverage-regression script can parse the "all files" line.
+          node test/run-tests.js --coverage 2>&1 | grep -E "^[^|]*all files" > coverage-report.txt || true
+
+      - name: Check coverage regression
+        run: |
+          node scripts/check-coverage-regression.js \
+            --current-lines=$(grep "all files" coverage-report.txt | awk '{print $2}' | tr -d '%') \
+            --current-branches=$(grep "all files" coverage-report.txt | awk '{print $3}' | tr -d '%') \
+            --current-functions=$(grep "all files" coverage-report.txt | awk '{print $4}' | tr -d '%') || {
+            echo "Coverage regression detected."
+            echo "Accept the new baseline after improving coverage:"
+            echo "  node scripts/check-coverage-regression.js --update-baseline \\"
+            echo "    --current-lines=<value> --current-branches=<value> --current-functions=<value>"
+            exit 1
+          }
+
+      - name: Upload test artifacts
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: test-artifacts-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            test.log
+            coverage-report.txt
+          retention-days: 14
+          if-no-files-found: ignore
 
       - name: Audit production dependencies
         run: npm audit --omit=dev

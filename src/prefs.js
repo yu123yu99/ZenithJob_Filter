@@ -212,6 +212,21 @@ const SCHEMA = {
     defaultFactory: () => ({}),
     normalize: normalizeThemeVariant,
   },
+  // Festival auto-swap (src/festival-swap.js). When true (default), the
+  // startup theme picker will override `themeVariant[themeId]` if today
+  // is inside a configured festival window and the active theme declares
+  // a matching variant. Set to false to honour manual variant picks
+  // exactly. The user can toggle this in Settings → General.
+  festivalAutoSwap: { type: "boolean", default: true },
+  // Optional user-supplied festival list. Merged on top of the bundled
+  // defaults (festival-swap.js#DEFAULT_FESTIVALS). Format matches the
+  // built-in entries: { id, label, themeVariant, start:{month,day},
+  // end:{month,day}, priority }.
+  customFestivals: {
+    type: "array",
+    defaultFactory: () => [],
+    normalize: (v) => (Array.isArray(v) ? v.slice(0, 32).filter(Boolean) : []),
+  },
   sessionAliases: {
     type: "object",
     defaultFactory: () => ({}),

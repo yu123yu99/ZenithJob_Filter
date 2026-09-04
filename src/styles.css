@@ -95,6 +95,30 @@ html, body {
   transform: translate(-50%, 0);
 }
 
+/* Weather chip — small, non-intrusive snapshot overlay. */
+.weather-chip {
+  position: absolute;
+  top: 14px;
+  right: 14px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: rgba(20, 24, 32, 0.55);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  color: #e6ebf2;
+  font-size: 12px;
+  line-height: 1;
+  pointer-events: none;
+  user-select: none;
+  z-index: 4;
+}
+.weather-chip.hidden { display: none; }
+.weather-chip-emoji { font-size: 14px; }
+.weather-chip-text { font-weight: 500; }
+
 /* Hearts Emitter */
 .bubble-hearts {
   position: absolute;

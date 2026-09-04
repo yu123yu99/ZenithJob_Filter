@@ -1399,6 +1399,28 @@ window.electronAPI.onWakeFromDoze(() => {
 
 // --- Speech Bubble & Hearts (Phase 2 Companion Interaction) ---
 let speechBubbleTimer = null;
+
+// --- Weather Chip (from src/weather-bridge.js) ---
+// Listens for "weather:snapshot" IPC events and updates a small chip
+// element. The chip is informational only — never blocks user input
+// and never triggers speech bubbles.
+if (window.electronAPI && typeof window.electronAPI.onWeatherSnapshot === "function") {
+  window.electronAPI.onWeatherSnapshot((snapshot) => {
+    const chipEl = document.getElementById("weather-chip");
+    const emojiEl = document.getElementById("weather-chip-emoji");
+    const textEl = document.getElementById("weather-chip-text");
+    if (!chipEl || !emojiEl || !textEl) return;
+    if (!snapshot || typeof snapshot !== "object") return;
+    const describe = snapshot.describe || {};
+    emojiEl.textContent = describe.emoji || "🌡️";
+    const temp = Number.isFinite(snapshot.temperatureC)
+      ? `${Math.round(snapshot.temperatureC)}°C`
+      : "";
+    const where = snapshot.cachedLocation ? ` · ${snapshot.cachedLocation}` : "";
+    textEl.textContent = `${describe.word || snapshot.condition || "—"}${temp ? " " + temp : ""}${where}`;
+    chipEl.classList.remove("hidden");
+  });
+}
 if (window.electronAPI && typeof window.electronAPI.onShowSpeech === "function") {
   window.electronAPI.onShowSpeech((payload) => {
     const bubbleEl = document.getElementById("speech-bubble");

@@ -4,6 +4,12 @@ const { runDoctorChecks } = require("./doctor");
 const { formatDiagnosticReport, redactDoctorResult } = require("./doctor-report");
 const { createConnectionTestDeduper, runConnectionTest } = require("./doctor-hook-activity");
 const { openClawdLog } = require("./doctor-logs");
+const {
+  readAllCrashes,
+  clearCrashes,
+  crashLogPath,
+} = require("./error-watch");
+const usageStats = require("./usage-stats");
 
 function getDoctorRedactionOptions(app) {
   const appRoots = [path.resolve(path.join(__dirname, ".."))];
@@ -125,6 +131,58 @@ function registerDoctorIpc({
       locale: getLocale(),
       ...getDoctorRedactionOptions(app),
     });
+  });
+
+  // ── Crash telemetry (error-watch.js) ──────────────────────────────
+  // Surfaces the structured crash-reports.jsonl to the Doctor panel so the
+  // user can inspect recent uncaught exceptions. readAllCrashes() returns
+  // a fresh copy — the renderer never sees the underlying file path.
+  ipcMain.handle("doctor:get-crashes", (_event, payload) => {
+    const safePayload = payload && typeof payload === "object" ? payload : {};
+    const limit = Number.isFinite(safePayload.limit)
+      ? Math.max(1, Math.min(200, Number(safePayload.limit)))
+      : 50;
+    const crashes = readAllCrashes().slice(0, limit);
+    return {
+      count: crashes.length,
+      path: crashLogPath(),
+      crashes,
+    };
+  });
+
+  // Clears the local crash log only — does not touch the user's settings.
+  // The renderer confirms before calling this in the Doctor UI.
+  ipcMain.handle("doctor:clear-crashes", () => {
+    try {
+      clearCrashes();
+      return { ok: true, path: crashLogPath() };
+    } catch (err) {
+      return { ok: false, error: (err && err.message) || String(err) };
+    }
+  });
+
+  // ── AI usage statistics (usage-stats.js) ───────────────────────────
+  // Returns per-day and weekly aggregates from ~/.clawd/usage-stats.jsonl.
+  // `days` controls the window of the daily summary (default 7).
+  ipcMain.handle("doctor:get-usage", (_event, payload) => {
+    const safePayload = payload && typeof payload === "object" ? payload : {};
+    const days = Number.isFinite(safePayload.days)
+      ? Math.max(1, Math.min(365, Number(safePayload.days)))
+      : 7;
+    const daily = usageStats.readDailySummary({ days });
+    return {
+      days,
+      path: usageStats.statsPath(),
+      summary: daily,
+    };
+  });
+
+  // The Doctor panel exposes a single "Clear all stats" button (with a
+  // confirmation dialog in the renderer). The action wipes the JSONL file
+  // — non-destructive to settings/preferences.
+  ipcMain.handle("doctor:clear-usage", () => {
+    try { usageStats.clear(); return { ok: true }; }
+    catch (err) { return { ok: false, error: (err && err.message) || String(err) }; }
   });
 }
 

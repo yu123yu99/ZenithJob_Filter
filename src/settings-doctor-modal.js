@@ -27,6 +27,8 @@
     repairRunId: 0,
     modalEntering: false,
     modalEnteringTimer: null,
+    usageSummary: null,
+    usageLoading: false,
   };
 
   const AGENT_WARNING_STATUSES = new Set([
@@ -480,6 +482,73 @@
     }).join("");
   }
 
+  // ── Usage statistics panel ────────────────────────────────────────
+  // Lazy-loaded; shows the past 7 days of AI session minutes + allowance
+  // counts. The Doctor modal renders a single compact summary line
+  // beneath the check list. Empty when there is no data.
+
+  function formatMinutes(ms) {
+    const m = Math.round(Number(ms) / 60000);
+    if (m < 60) return `${m}m`;
+    const h = Math.floor(m / 60);
+    const rem = m % 60;
+    return rem ? `${h}h ${rem}m` : `${h}h`;
+  }
+
+  function renderUsageSummary(core) {
+    const summary = state.usageSummary;
+    if (!summary) return "";
+    const days = Array.isArray(summary.summary && summary.summary.days)
+      ? summary.summary.days : [];
+    const totals = (summary.summary && summary.summary.totals) || {};
+    if (!days.length) {
+      return (
+        `<div class="doctor-usage-block">` +
+          `<div class="doctor-usage-title">${escape(core, t(core, "doctorUsageTitle") || "AI usage (7 days)")}</div>` +
+          `<div class="doctor-usage-empty">${escape(core, t(core, "doctorUsageEmpty") || "No data yet.")}</div>` +
+        `</div>`
+      );
+    }
+    const recent = days.slice(0, 7).map((d) => {
+      const date = typeof d.date === "string" ? d.date.slice(5) : "";
+      const ms = d.totals && typeof d.totals.ms === "number" ? d.totals.ms : 0;
+      const allow = d.totals && typeof d.totals.allow === "number" ? d.totals.allow : 0;
+      const errors = d.totals && typeof d.totals.errors === "number" ? d.totals.errors : 0;
+      return (
+        `<div class="doctor-usage-day">` +
+          `<span class="doctor-usage-date">${escape(core, date)}</span>` +
+          `<span class="doctor-usage-time">${escape(core, formatMinutes(ms))}</span>` +
+          `<span class="doctor-usage-metrics">${escape(core, `${allow} allow · ${errors} err`)}</span>` +
+        `</div>`
+      );
+    }).join("");
+    const totalMs = typeof totals.ms === "number" ? totals.ms : 0;
+    const totalAllow = typeof totals.allow === "number" ? totals.allow : 0;
+    const totalErrors = typeof totals.errors === "number" ? totals.errors : 0;
+    return (
+      `<div class="doctor-usage-block">` +
+        `<div class="doctor-usage-title">${escape(core, t(core, "doctorUsageTitle") || "AI usage")}</div>` +
+        `<div class="doctor-usage-totals">` +
+          `${escape(core, formatMinutes(totalMs))} · ${escape(core, `${totalAllow} allow · ${totalErrors} errors`)}` +
+        `</div>` +
+        `<div class="doctor-usage-days">${recent}</div>` +
+      `</div>`
+    );
+  }
+
+  async function refreshUsageSummary(core) {
+    if (!root.doctor || typeof root.doctor.getUsage !== "function") return;
+    try {
+      const result = await root.doctor.getUsage(7);
+      if (result && typeof result === "object") {
+        state.usageSummary = result;
+      }
+    } catch (err) {
+      // Fail soft — usage is informational.
+      state.usageSummary = null;
+    }
+  }
+
   function renderCheckSkeleton(core) {
     const labels = [
       t(core, "doctorCheckLocalServer"),
@@ -551,6 +620,7 @@
     const testDisabled = state.connectionTesting ? " disabled" : "";
     const checkList = renderCheckList(core, result);
     const fixConfirm = renderFixConfirm(core);
+    const usageBlock = renderUsageSummary(core);
     const modalClass = options.entering ? "doctor-modal doctor-modal-entering" : "doctor-modal";
     return (
       `<div class="${modalClass}">` +
@@ -569,6 +639,7 @@
         `<div class="doctor-privacy">${escape(core, t(core, "doctorPrivacy"))}</div>` +
         renderRepairSummary(core) +
         `<div class="doctor-check-list">${checkList}</div>` +
+        usageBlock +
         fixConfirm +
         renderConnectionTest(core) +
         `<div class="doctor-action-bar">` +
@@ -835,9 +906,12 @@
   }
 
   async function runAndOpen(core) {
+    // Load the usage summary in parallel with checks — neither blocks the
+    // other. `mountModal()` is called once after both settle.
+    const usagePromise = refreshUsageSummary(core);
     mountModal(core, state.lastResult);
     try {
-      const result = await runChecks(core);
+      const [result] = await Promise.all([runChecks(core), usagePromise]);
       mountModal(core, result);
     } catch (err) {
       showToast(core, (err && err.message) || t(core, "doctorRunFailed"), { error: true });

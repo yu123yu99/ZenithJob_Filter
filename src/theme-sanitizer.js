@@ -29,9 +29,13 @@ const ROOT_ABSOLUTE_PATH_RE = /^[\\/](?![\\/])/;
 function sanitizeSvg(svgContent) {
   const { parseDocument } = require("htmlparser2");
   const render = require("dom-serializer");
+  const { deepSanitize } = require("./svg-deep-sanitizer");
 
   const doc = parseDocument(svgContent, { xmlMode: true });
   sanitizeNode(doc);
+  // Defense-in-depth: catch exotic vectors the primary sanitizer misses
+  // (foreignObject usage, expression()/behavior:, data: <use href>, etc.).
+  deepSanitize(doc);
   return render.default(doc, { xmlMode: true });
 }
 

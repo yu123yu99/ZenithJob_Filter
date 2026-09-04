@@ -11,6 +11,12 @@
     <div class="bubble-content" id="speech-text"></div>
   </div>
   <div id="bubble-hearts" class="bubble-hearts"></div>
+  <!-- Weather chip: shows the latest local weather snapshot pushed via
+       weather-bridge.js. Hidden until the first snapshot arrives. -->
+  <div id="weather-chip" class="weather-chip hidden" aria-live="polite">
+    <span class="weather-chip-emoji" id="weather-chip-emoji">🌡️</span>
+    <span class="weather-chip-text" id="weather-chip-text">--</span>
+  </div>
   <div id="pet-clip">
     <div id="pet-container">
       <object id="clawd" type="image/svg+xml"></object>

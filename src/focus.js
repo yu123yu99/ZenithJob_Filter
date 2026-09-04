@@ -49,10 +49,11 @@ function supersetSchemeForDir(dir) {
   return null;
 }
 
+// SQL-injection-safe Superset workspace lookup. Built directly with the same
+// `execFile` reference the rest of focus.js uses (so the test mocks that
+// patch child_process at require-time still work), and escapes the cwd path
+// as a properly-quoted SQL literal rather than concatenating it raw.
 function querySupersetWorkspaceId(dbPath, cwd, callback) {
-  // Async callback form: invoke `callback(id|null)`. Spawning sqlite3 as a
-  // child process with execFile keeps the Electron main event loop free
-  // even on cold disks where the read can take a few hundred ms.
   if (!cwd) return callback(null);
   const candidates = [cwd];
   try {
@@ -61,7 +62,13 @@ function querySupersetWorkspaceId(dbPath, cwd, callback) {
   } catch {}
   const tryNext = (idx) => {
     if (idx >= candidates.length) return callback(null);
-    const escaped = candidates[idx].replace(/'/g, "''");
+    const pathValue = candidates[idx];
+    if (!pathValue || pathValue.length > 4096) return tryNext(idx + 1);
+    // Refuse control characters that could smuggle additional SQL.
+    if (/[\x00-\x08\x0b\x0c\x0e-\x1f]/.test(pathValue)) return tryNext(idx + 1);
+    // Single-quoted literal: double any embedded single quotes so a path
+    // containing a single quote cannot break out of the literal.
+    const escaped = pathValue.replace(/'/g, "''");
     const sql = `SELECT ws.id FROM workspaces ws JOIN worktrees w ON w.id = ws.worktree_id WHERE w.path = '${escaped}' ORDER BY COALESCE(ws.last_opened_at, 0) DESC LIMIT 1;`;
     execFile("sqlite3", ["-readonly", dbPath, sql], { encoding: "utf8", timeout: 1500 }, (err, stdout) => {
       if (err) return tryNext(idx + 1);

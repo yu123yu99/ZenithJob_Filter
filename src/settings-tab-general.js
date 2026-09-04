@@ -20,6 +20,7 @@
     "manageClaudeHooksAutomatically",
     "openAtLogin",
     "autoStartWithClaude",
+    "festivalAutoSwap",
     "hideBubbles",
     "bubbleFollowPet",
     "permissionBubblesEnabled",
@@ -148,6 +149,11 @@
         descKey: "rowStartWithClaudeDesc",
         descExtraKey: manageClaudeHooksEnabled ? null : "rowStartWithClaudeDisabledDesc",
         disabled: !manageClaudeHooksEnabled,
+      }),
+      helpers.buildSwitchRow({
+        key: "festivalAutoSwap",
+        labelKey: "rowFestivalAutoSwap",
+        descKey: "rowFestivalAutoSwapDesc",
       }),
     ]));
 

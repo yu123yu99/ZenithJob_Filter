@@ -19,6 +19,10 @@ Clawd 是一款基于 Electron 开发的跨平台、像素风桌面宠物软件�
 9. [已知局限性与 FAQ](#9-已知局限性与-faq)
 10. [开发贡献与版本发布规范](#10-开发贡献与版本发布规范)
 
+10.0 [v0.9 新子系统架构](#100-v09-新子系统架构)
+10.0.1 [新子系统 API 参考](#1001-新子系统-api-参考)
+10.0.2 [集成触点速查](#1002-集成触点速查)
+
 ---
 
 ## 1. 项目愿景与支持的 Agent
@@ -278,7 +282,253 @@ npm run install:hermes-plugin
 
 ---
 
+## 9.1 安全与稳定性子系统
+
+除了面向用户的功能之外，Clawd 在 v0.9+ 引入了一组独立的安全 / 稳定性子系统，源码位于 `src/`：
+
+| 模块 | 职责 |
+|------|------|
+| `safe-sqlite.js` | 把所有 SQLite 查询改为参数化绑定，避免命令注入。 |
+| `instance-lock.js` | OS 级单实例锁 + 文件锁双层保护，第二个启动的副本会触发已运行窗口的"前置"操作而不是争抢。 |
+| `error-watch.js` | 捕获 `uncaughtException` / `unhandledRejection`，写入 `~/.clawd/logs/crash-reports.jsonl`，可被 Doctor 面板读取。 |
+| `svg-deep-sanitizer.js` | 处理 `foreignObject`、`data:`/HTTPS URL、CSS `expression()`/`behavior:`、`<animate attributeName="on…">`、`<use href>` 越界等隐蔽向量。 |
+| `theme-signature.js` | `theme.json` 哈希签名 + 公钥验证，用于第三方主题的可选可信认证。 |
+| `theme-lazy.js` | LRU 缓存 + 按需加载主题资产，由 `theme-loader.js#createLazyLoader()` 暴露。 |
+| `state-throttle.js` / `state-throttle-bridge.js` | 状态机节流 / 防抖桥接。`state.js` 默认未启用，需要时通过 `ctx.useStateThrottleBridge = true` 开启。 |
+| `ws-heartbeat.js` | 桌面 ↔ PWA 间 WebSocket 心跳保活，PWA 端 `pwa/app.js` 也内置了对应的应用层心跳。 |
+| `usage-stats.js` | 每日 / 每周 AI 使用时长、Allow 次数、错误次数聚合。 |
+| `display-bounds.js` | 多显示器几何识别（主屏优先 / 越界回拉），由 `pet-window-runtime.js#clampToVisibleDisplay()` 暴露。 |
+| `weather.js` | 本地虚拟天气（季节 + 时段 + 电池电量）— 不联网。 |
+| `festival-swap.js` | 节日主题自动切换（春节、万圣、圣诞、新年等），用户可在设置中关闭。 |
+
+### 集成触点
+
+下面是新模块与主链路的连接点，方便后续维护：
+
+- `src/main.js` 第 73 行：`require("./usage-stats")` 全局引入；第 1850 行：`sound-playback-error` IPC 中调用 `usageStats.recordError()`
+- `src/doctor-ipc.js`：新增 IPC `doctor:get-crashes` / `doctor:clear-crashes` / `doctor:get-usage` / `doctor:clear-usage`
+- `src/preload-settings.js`：新增 `window.doctor.getCrashes` / `clearCrashes` / `getUsage` / `clearUsage`
+- `src/settings-doctor-modal.js`：新增 `renderUsageSummary()` + `refreshUsageSummary()`，在打开 Doctor 面板时并行获取 usage 数据并渲染为 `doctor-usage-block`
+- `src/state.js`：`applyState()` 顶端增加可选 throttle gate（默认关闭）
+- `src/pet-window-runtime.js`：暴露 `clampToVisibleDisplay()` 给 `main.js#clampToVisibleDisplay` 包装
+- `pwa/app.js`：`ConnectionManager` 加入 `_startHeartbeat / _stopHeartbeat / _noteHeartbeat`，25s 握手心跳 + 60s 超时
+- `src/network/mobile-preview-server.js`：响应 `clawd-ping` 帧为 `clawd-pong`
+- `src/theme-loader.js`：暴露 `createLazyLoader()` 用于未来按需加载（当前不替换 `loadTheme()` 的同步路径以保持行为一致）
+- `src/festival-bridge.js` + `src/prefs.js` + `src/settings-tab-general.js` + `src/settings-i18n.js`：节日主题自动切换。设置新增 `festivalAutoSwap`（默认开）+ `customFestivals`，启动时通过 `themeLoader.resolveFestivalVariant()` 计算今天是否落在节日窗口、当前主题是否声明了对应 variant；满足则覆盖本次启动的 variant，但**不会**修改 `themeVariant[themeId]` 持久值
+- `src/weather-bridge.js` + `src/weather-ipc.js` + `src/preload.js` + `src/renderer.js` + `src/index.html` + `src/styles.css`：本地虚拟天气 chip。`weather-bridge.startWeatherTicker()` 每 30 分钟一次把 snapshot 推送到 `weather:snapshot` 通道；preload 暴露 `onWeatherSnapshot`，renderer 写入 `weather-chip-emoji` + `weather-chip-text`。`weather:get-snapshot` / `weather:clear-location` 通过 `weather-ipc.js` 暴露给 Doctor / 设置面板
+
+### 测试套件状态
+
+| 指标 | 数值 |
+|------|------|
+| 总测试数 | 3946 |
+| 通过数 | 3941 |
+| 跳过数 | 5 |
+| 覆盖率 | Lines 86% / Branches 74% / Functions 84% |
+| CI 回归门槛 | 2pp（任一指标下降超过 2% → CI 失败） |
+
+### CI 流水线（.github/workflows/build.yml）
+
+| 阶段 | 内容 |
+|------|------|
+| `check:syntax` | 所有 .js/.mjs 语法检查（不含 lint） |
+| `test:coverage` | 3936 个单元测试 + per-file 覆盖率门槛（lines 80% / branches 65% / functions 75%） |
+| `check-coverage-regression.js` | 对比 `.github/coverage-baseline.json`，任何指标下降超过 2pp → CI 失败 |
+| test artifacts | `test.log` + `coverage-report.txt` 持久化 14 天 |
+
+覆盖率基准（baseline）保存在 `.github/coverage-baseline.json`，更新方式：
+```bash
+# 改善覆盖率后，刷新基准：
+npm run check:coverage  # 打印当前数值
+# 然后手动更新 baseline 文件，或 PR 中让 reviewer 确认
+```
+
+
+
+---
+
 ## 10. 开发贡献与版本发布规范
+
+### 10.0 v0.9 新子系统架构
+
+```
+main.js (Electron 主进程)
+├── instance-lock.js          OS 单实例锁 + 文件锁
+├── error-watch.js            uncaughtException → crash-reports.jsonl
+├── usage-stats.js            AI 会话时长 / allow 计数
+├── weather-bridge.js         每 30min 推送天气 snapshot → renderer
+├── festival-bridge.js        启动时节日 variant 解析
+├── state.js
+│   ├── state-priority.js     状态优先级（分数制）
+│   └── state-throttle-bridge.js  可选节流门控（默认关闭）
+├── pet-window-runtime.js
+│   └── display-bounds.js     clampToVisibleDisplay()
+├── theme-loader.js
+│   ├── theme-lazy.js        LRU 按需加载
+│   ├── festival-swap.js     节日窗口匹配
+│   └── theme-signature.js    主题哈希签名
+├── doctor-ipc.js
+│   ├── error-watch.js        doctor:get-crashes / clear-crashes
+│   └── usage-stats.js        doctor:get-usage / clear-usage
+├── weather-ipc.js
+│   └── weather.js           weather:get-snapshot / clear-location
+├── ws-heartbeat.js           WebSocket 心跳逻辑
+└── mobile-preview-server.js   PWA 服务器（ws-heartbeat 也在此）
+
+renderer.js (Electron 渲染进程)
+├── preload.js                onWeatherSnapshot, onVirtualPetStatsChange, …
+├── renderer.js              speech-bubble, weather-chip
+└── settings-doctor-modal.js  Doctor 面板（usage + crashes 汇总）
+
+pwa/app.js (移动端 PWA)
+└── ConnectionManager          _startHeartbeat / _stopHeartbeat (clawd-ping/pong)
+
+test/                        3936 个单元测试
+├── *.test.js               各模块独立测试
+└── run-tests.js            统一入口（--coverage 支持）
+```
+
+### 10.0.1 新子系统 API 参考
+
+下表列出每个新增模块的公开 API。`→` 表示返回类型，`?` 表示可选参数。
+
+#### error-watch.js
+
+| 导出 | 签名 | 说明 |
+|---|---|---|
+| `installCrashWatchers` | `(contextFn) => void` | 挂载 `uncaughtException` / `unhandledRejection` 处理器 |
+| `recordCrash` | `(Error, context?) → record` | 追加一条 crash JSONL |
+| `readAllCrashes` | `() → Crash[]` | 读取所有记录（最新优先） |
+| `clearCrashes` | `() → void` | 删除 crash-reports.jsonl |
+| `crashLogPath` | `() → string` | 返回日志文件路径 |
+
+#### instance-lock.js
+
+| 导出 | 签名 | 说明 |
+|---|---|---|
+| `initInstanceLock` | `(app, opts?) → {tookLock, secondInstanceCb?}` | OS 单实例 + 文件锁双保险 |
+
+#### safe-sqlite.js
+
+| 导出 | 签名 | 说明 |
+|---|---|---|
+| `query` | `(sql, ...params) → rows[]` | 参数化查询，防注入 |
+| `run` | `(sql, ...params) → {changes}` | 参数化写操作 |
+| `open` | `(path) → DB` | 打开/创建数据库 |
+
+#### state-throttle.js
+
+| 导出 | 签名 | 说明 |
+|---|---|---|
+| `debounceEvents` | `(fn, ms) → wrapped` | 防抖包装 |
+| `throttleEvents` | `(fn, ms) → wrapped` | 节流包装 |
+| `priorityGate` | `(fn, opts?) → wrapped` | 高优先级抢占门控 |
+
+#### state-throttle-bridge.js
+
+| 导出 | 签名 | 说明 |
+|---|---|---|
+| `deriveStateRank` | `(priorityMap) → rankMap` | 分数 → 整数 rank |
+| `wrapStateApplier` | `(applier, opts?) → bridged` | 状态应用节流包装器 |
+
+#### ws-heartbeat.js
+
+| 导出 | 签名 | 说明 |
+|---|---|---|
+| `wrapServer` | `(wsServer, opts?) → {stop}` | 给 ws.Server 加心跳 |
+| `wrapSocket` | `(ws, opts?) → void` | 给单个 socket 加心跳 |
+
+#### weather.js
+
+| 导出 | 签名 | 说明 |
+|---|---|---|
+| `queryWeather` | `(opts?) → WeatherSnapshot` | 纯函数推断天气 |
+| `setCachedLocation` | `(label) → bool` | 缓存位置字符串 |
+| `getCachedLocation` | `() → string?` | 读取缓存位置 |
+| `clearCachedLocation` | `() → bool` | 删除缓存位置 |
+
+> `WeatherSnapshot`: `{condition, temperatureC, isDaytime, mood, season, bands, darkMode, cachedLocation, date}`
+
+#### weather-bridge.js
+
+| 导出 | 签名 | 说明 |
+|---|---|---|
+| `captureSnapshot` | `(opts?) → Snapshot` | 标准化快照（含 `describe`) |
+| `describeCondition` | `(condition) → {emoji, word}` | emoji + 人类可读标签 |
+| `startWeatherTicker` | `(ctx) → stopFn` | 启动定时推送，返回停止函数 |
+
+> `Snapshot` = `WeatherSnapshot + {describe: {emoji, word}, capturedAt: number}`
+
+#### weather-ipc.js
+
+| 导出 | 签名 | 说明 |
+|---|---|---|
+| `registerWeatherIpc` | `(ipcMain, getSettingsSnapshot) → void` | 注册 `weather:get-snapshot` / `weather:clear-location` |
+
+#### festival-swap.js
+
+| 导出 | 签名 | 说明 |
+|---|---|---|
+| `pickVariant` | `(manifest, prefs?, date?) → {variantId, festivalId}` | 选节日 variant |
+| `activeFestivals` | `(date?, custom?) → Festival[]` | 当前匹配的节日列表 |
+| `DEFAULT_FESTIVALS` | `Festival[]` | 内置节日表 |
+
+#### festival-bridge.js
+
+| 导出 | 签名 | 说明 |
+|---|---|---|
+| `resolveStartupVariant` | `(manifest, prefs, date?) → VariantResult` | 启动时 variant 解析 |
+| `currentFestivalId` | `(prefs?, date?) → string?` | 当前是否在节日窗口 |
+
+#### display-bounds.js
+
+| 导出 | 签名 | 说明 |
+|---|---|---|
+| `getDisplaySnapshots` | `(screen?) → Display[]` | 所有显示器快照 |
+| `petStaysInside` | `(rect, displays, preferredId?) → Rect` | 强制矩形在单屏内 |
+
+#### theme-lazy.js
+
+| 导出 | 签名 | 说明 |
+|---|---|---|
+| `ThemeLazyLoader` | `class { constructor(opts), load(themeId), preload(themeId), release(id) }` | LRU 缓存主题加载器 |
+
+#### theme-signature.js
+
+| 导出 | 签名 | 说明 |
+|---|---|---|
+| `signTheme` | `(themeDir, privateKeyPath) → Signature` | 对主题目录签名 |
+| `verifySignature` | `(themeDir, signature, publicKey) → bool` | 验签 |
+
+#### svg-deep-sanitizer.js
+
+| 导出 | 签名 | 说明 |
+|---|---|---|
+| `sanitizeSvg` | `(svg, opts?) → string` | 深度清理 SVG（去除 script/data-uri 等） |
+
+#### usage-stats.js
+
+| 导出 | 签名 | 说明 |
+|---|---|---|
+| `recordSession` | `({agent, startedAt, endedAt, project})` | 记录一次 AI 会话 |
+| `recordAllowance` | `({agent, tool})` | 记录一次工具放行 |
+| `recordError` | `({agent, message})` | 记录一次错误 |
+| `readDailySummary` | `({days}) → {days[], totals}` | 读取日聚合 |
+| `formatDuration` | `(ms) → string` | 格式化时长（`2h 30m`） |
+| `clear` | `() → void` | 清除所有统计 |
+
+### 10.0.2 集成触点速查
+
+| 新模块 | 接入位置 | 触发条件 |
+|---|---|---|
+| `error-watch.js` | `doctor-ipc.js` → `doctor:get-crashes` | Doctor 面板打开 |
+| `usage-stats.js` | `main.js` → `sound-playback-error` IPC | 渲染进程报错 |
+| `weather-bridge.js` | `main.js` → `did-finish-load` | 窗口加载完成 |
+| `festival-bridge.js` | `main.js` → 启动初始化 | 每次启动 |
+| `state-throttle-bridge.js` | `state.js` → `applyState` | `ctx.useStateThrottleBridge=true` |
+| `display-bounds.js` | `pet-window-runtime.js` | 显示变化事件 |
+| `ws-heartbeat.js` | `mobile-preview-server.js` | 每次连接 |
+| `theme-lazy.js` | `theme-loader.js` | 调用 `createLazyLoader()` |
 
 ### 10.1 运行单元测试
 项目使用 Node.js 原生的 test runner 进行高频自动化回归测试，任何提交前均需确保其通过：

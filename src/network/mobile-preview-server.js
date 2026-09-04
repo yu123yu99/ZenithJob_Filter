@@ -221,8 +221,15 @@ function initMobilePreviewServer(ctx) {
         if (meta) meta.lastPong = Date.now();
       });
 
+      // App-layer heartbeat from the PWA client (clawd-ping/clawd-pong).
+      // Some proxies strip low-level WS pings; this redundant channel keeps
+      // the link alive when the network is hostile. See ws-heartbeat.js.
       ws.on("message", (data) => {
         if (closed) return;
+        if (typeof data === "string" && data === "clawd-ping") {
+          try { ws.send("clawd-pong"); } catch {}
+          return;
+        }
         const meta = clientMeta.get(ws);
         if (!meta) return;
         const now = Date.now();

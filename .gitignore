@@ -106,6 +106,7 @@ scripts/*
 !scripts/ensure-sidecar-binaries.js
 !scripts/verify-sidecar-binaries.js
 !scripts/fetch-sidecar-binaries.js
+!scripts/check-coverage-regression.js
 
 # oh-my-cursor state
 .omc/

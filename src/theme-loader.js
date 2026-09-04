@@ -502,4 +502,56 @@ module.exports = {
   supportsIdleTracking: _supportsIdleTracking,
   deriveIdleMode: _deriveIdleMode,
   deriveSleepMode: _deriveSleepMode,
+  // ── Lazy loader (theme-lazy.js) ───────────────────────────────────
+  // Lightweight facade so callers can opt into on-demand theme loading
+  // without rewriting the existing loadTheme() flow. The loader is created
+  // lazily on first call to avoid requiring `./theme-lazy` when consumers
+  // only need the synchronous theme-loader API.
+  createLazyLoader(opts = {}) {
+    if (!_lazyLoaderSingleton) {
+      const { ThemeLazyLoader } = require("./theme-lazy");
+      // Adapter object — theme-lazy expects `registry.find(id)` to return
+      // the theme's rootDir. We piggy-back on listThemesWithMetadata().
+      const lazy = new ThemeLazyLoader({
+        registry: {
+          find(id) {
+            try {
+              const meta = _getThemeMetadata(id);
+              return meta && meta.rootDir ? meta.rootDir : null;
+            } catch { return null; }
+          },
+          findByPath() { return null; },
+        },
+        loader: {
+          preloadAsset(themeId, absPath) {
+            // Reuse the existing asset resolution. We don't actually read
+            // the file here — theme-loader.js already has caching in
+            // theme-assets-cache; preload just marks the asset as
+            // "expected" so the LRU doesn't evict it later.
+            if (!absPath) return;
+          },
+          hasAssetLoaded(absPath) { return false; },
+          releaseAssets() { /* nothing — assets stay in theme-assets-cache */ },
+        },
+        maxConcurrent: opts.maxConcurrent,
+        maxCachedThemes: opts.maxCachedThemes,
+      });
+      _lazyLoaderSingleton = lazy;
+    }
+    return _lazyLoaderSingleton;
+  },
+
+  // ── Festival variant resolution (festival-bridge.js) ───────────────
+  // Decide which theme variant to load at startup. Reads user prefs
+  // (festivalAutoSwap + customFestivals) and the bundled festival table
+  // to pick the highest-priority holiday whose themeVariant is declared
+  // in the active theme's manifest. Returns the chosen variantId
+  // (or null) — the caller passes the result into `loadTheme({variant})`.
+  resolveFestivalVariant(themeManifest, prefs = {}, date = new Date()) {
+    const { resolveStartupVariant } = require("./festival-bridge");
+    return resolveStartupVariant(themeManifest, prefs, date);
+  },
 };
+
+// Lazily instantiated; see `createLazyLoader`.
+let _lazyLoaderSingleton = null;

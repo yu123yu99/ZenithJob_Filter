@@ -25,6 +25,18 @@ const {
 
 const noop = () => {};
 
+// Lazy load of display-bounds — only required when clampToVisibleDisplay()
+// is actually called, so tests that don't care about multi-display support
+// don't pay the cost.
+let _displayBounds = null;
+function _getDisplayBounds() {
+  if (!_displayBounds) {
+    try { _displayBounds = require("./display-bounds"); }
+    catch { _displayBounds = null; }
+  }
+  return _displayBounds;
+}
+
 function isLiveWindow(win) {
   return !!(win && typeof win.isDestroyed === "function" && !win.isDestroyed());
 }
@@ -355,6 +367,31 @@ function createPetWindowRuntime(options = {}) {
 
   function clampToScreen(x, y, w, h) {
     return clampToScreenVisual(x, y, w, h);
+  }
+
+  /**
+   * Clamp a window rectangle to stay entirely inside a single display's work
+   * area. Useful after display topology changes — the existing clamp helpers
+   * (clampToScreen, clampToScreenVisual) preserve the pet's current display
+   * even if it spans across two monitors during a transition; this stricter
+   * helper forces the pet fully into one display.
+   *
+   * @param {{x:number,y:number,width:number,height:number}} rect
+   * @param {number} [preferredDisplayId] — preferred display id; falls back
+   *   to the display containing the most overlap, then the first display.
+   * @returns {{x:number,y:number,width:number,height:number,displayId:number}}
+   */
+  function clampToVisibleDisplay(rect, preferredDisplayId) {
+    const db = _getDisplayBounds();
+    if (!db || !rect) return rect;
+    let displays = [];
+    try {
+      displays = typeof db.getDisplaySnapshots === "function"
+        ? db.getDisplaySnapshots()
+        : [];
+    } catch { displays = []; }
+    if (!displays.length) return rect;
+    return db.petStaysInside(rect, displays, preferredDisplayId);
   }
 
   function computeFinalDragBounds(bounds, size, clampPosition = clampToScreenVisual) {
@@ -805,6 +842,7 @@ function createPetWindowRuntime(options = {}) {
     looseClampPetToDisplays,
     clampToScreenVisual,
     clampToScreen,
+    clampToVisibleDisplay,
     computeFinalDragBounds,
     needsFinalClampAdjustment,
     materializeVirtualBounds,
