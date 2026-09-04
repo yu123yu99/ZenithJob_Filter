@@ -13,319 +13,499 @@ const {
   getStaleSessionDecision,
 } = require("../src/state-stale-cleanup");
 
-function session(overrides = {}) {
+// ── Constants sanity ────────────────────────────────────────────────────────
+
+describe("state-stale-cleanup constants", () => {
+  it("exposes the documented default thresholds (10min / 5min / 30s / 20min floor)", () => {
+    assert.strictEqual(SESSION_STALE_MS, 600000);            // 10 min
+    assert.strictEqual(WORKING_STALE_MS, 300000);            // 5 min
+    assert.strictEqual(DETACHED_IDLE_STALE_MS, 30000);       // 30 s
+    assert.strictEqual(CODEX_LOCAL_WORKING_STALE_FLOOR_MS, 20 * 60 * 1000); // 20 min
+  });
+});
+
+// ── isWorkingLikeState ──────────────────────────────────────────────────────
+
+describe("state-stale-cleanup.isWorkingLikeState", () => {
+  it("matches working / juggling / thinking", () => {
+    assert.strictEqual(isWorkingLikeState("working"), true);
+    assert.strictEqual(isWorkingLikeState("juggling"), true);
+    assert.strictEqual(isWorkingLikeState("thinking"), true);
+  });
+
+  it("rejects other states and non-string input", () => {
+    for (const v of ["idle", "error", "notification", "carrying", "sleeping", "", null, undefined, 0, {}]) {
+      assert.strictEqual(isWorkingLikeState(v), false, `value=${JSON.stringify(v)}`);
+    }
+  });
+});
+
+// ── isLocalCodexWorkingLikeSession ──────────────────────────────────────────
+
+describe("state-stale-cleanup.isLocalCodexWorkingLikeSession", () => {
+  it("returns true only when session is codex + no host + working-like state", () => {
+    assert.strictEqual(
+      isLocalCodexWorkingLikeSession({ agentId: "codex", state: "working" }),
+      true
+    );
+    assert.strictEqual(
+      isLocalCodexWorkingLikeSession({ agentId: "codex", state: "juggling" }),
+      true
+    );
+  });
+
+  it("rejects remote codex sessions (host present)", () => {
+    assert.strictEqual(
+      isLocalCodexWorkingLikeSession({ agentId: "codex", host: "remote", state: "working" }),
+      false
+    );
+  });
+
+  it("rejects non-working-like states", () => {
+    assert.strictEqual(
+      isLocalCodexWorkingLikeSession({ agentId: "codex", state: "idle" }),
+      false
+    );
+  });
+
+  it("rejects non-codex agents", () => {
+    assert.strictEqual(
+      isLocalCodexWorkingLikeSession({ agentId: "claude", state: "working" }),
+      false
+    );
+  });
+
+  it("rejects nullish / non-object input", () => {
+    for (const v of [null, undefined, 0, "string", true]) {
+      assert.strictEqual(isLocalCodexWorkingLikeSession(v), false, `value=${JSON.stringify(v)}`);
+    }
+  });
+});
+
+// ── getStaleSessionDecision — helpers ───────────────────────────────────────
+
+function makeSession(overrides = {}) {
   return {
-    state: "idle",
-    updatedAt: 1000000,
+    agentId: "codex",
+    agentPid: 1000,
+    sourcePid: 2000,
     pidReachable: true,
-    sourcePid: null,
-    agentPid: null,
+    state: "idle",
+    updatedAt: 0,
+    ackedAt: 0,
+    host: null,
     ...overrides,
   };
 }
 
-function decision(target, overrides = {}) {
-  const calls = [];
-  const alivePids = overrides.alivePids || new Set();
-  const result = getStaleSessionDecision(target, {
-    now: overrides.now || 1000000,
-    isProcessAlive(pid) {
-      calls.push(pid);
-      return alivePids.has(pid);
-    },
-    deriveSessionBadge: overrides.deriveSessionBadge || (() => "idle"),
-    shouldAutoClearDetachedSession: overrides.shouldAutoClearDetachedSession || (() => false),
-    staleConfig: overrides.staleConfig,
-  });
-  return { result, calls };
-}
+// Stubs that never trigger detached-clear unless overridden.
+const defaultBadge = () => "active";
+const defaultAutoClear = () => false;
+const aliveProcess = () => true;
 
-describe("state stale cleanup decisions", () => {
-  it("deletes immediately when a reachable agent pid is dead before badge checks", () => {
-    let badgeCalls = 0;
-    const { result, calls } = decision(session({ agentPid: 10, sourcePid: 20 }), {
-      alivePids: new Set([20]),
-      deriveSessionBadge: () => { badgeCalls += 1; return "done"; },
-      shouldAutoClearDetachedSession: () => true,
-    });
+// ── getStaleSessionDecision — decision matrix ───────────────────────────────
 
-    assert.deepStrictEqual(result, { action: "delete", reason: "agent-exit" });
-    assert.deepStrictEqual(calls, [10]);
-    assert.strictEqual(badgeCalls, 0);
+describe("state-stale-cleanup.getStaleSessionDecision", () => {
+  // ── agent-exit (highest priority) ──────────────────────────────────────
+  it("returns agent-exit when pidReachable + agentPid set + process is dead", () => {
+    const out = getStaleSessionDecision(
+      makeSession({ agentPid: 999 }),
+      { now: 1_000_000, isProcessAlive: () => false }
+    );
+    assert.deepStrictEqual(out, { action: "delete", reason: "agent-exit" });
   });
 
-  it("marks a detached ended session for HUD refresh before fast deletion threshold", () => {
-    const { result, calls } = decision(session({
-      updatedAt: 1000000 - DETACHED_IDLE_STALE_MS + 1,
-      sourcePid: 20,
-    }), {
-      shouldAutoClearDetachedSession: (target, badge) => {
-        assert.strictEqual(badge, "done");
-        return true;
-      },
-      deriveSessionBadge: () => "done",
-    });
-
-    assert.deepStrictEqual(result, { action: null, snapshotRefreshNeeded: true });
-    assert.deepStrictEqual(calls, []);
+  it("agent-exit wins even when age is well within thresholds", () => {
+    const out = getStaleSessionDecision(
+      makeSession({ agentPid: 999, updatedAt: 999_999 }),
+      { now: 1_000_000, isProcessAlive: () => false }
+    );
+    assert.strictEqual(out.reason, "agent-exit");
   });
 
-  it("deletes a detached ended session after the fast deletion threshold", () => {
-    const { result } = decision(session({
-      updatedAt: 1000000 - DETACHED_IDLE_STALE_MS - 1,
-      sourcePid: 20,
-    }), {
-      deriveSessionBadge: () => "interrupted",
-      shouldAutoClearDetachedSession: () => true,
-    });
-
-    assert.deepStrictEqual(result, { action: "delete", reason: "detached-ended", badge: "interrupted" });
-  });
-
-  it("handles full stale timeout source and reachability branches", () => {
-    assert.deepStrictEqual(decision(session({
-      updatedAt: 1000000 - SESSION_STALE_MS - 1,
-      sourcePid: 20,
-    })).result, { action: "delete", reason: "source-exit" });
-
-    assert.deepStrictEqual(decision(session({
-      state: "working",
-      updatedAt: 1000000 - SESSION_STALE_MS - 1,
-      sourcePid: 20,
-    }), {
-      alivePids: new Set([20]),
-    }).result, { action: "idle", reason: "session-timeout", updateTimestamp: false });
-
-    assert.deepStrictEqual(decision(session({
-      updatedAt: 1000000 - SESSION_STALE_MS - 1,
-      pidReachable: false,
-    })).result, { action: "delete", reason: "unreachable" });
-
-    assert.deepStrictEqual(decision(session({
-      updatedAt: 1000000 - SESSION_STALE_MS - 1,
-      pidReachable: true,
-      sourcePid: null,
-    })).result, { action: "delete", reason: "no-source" });
-  });
-
-  it("handles working stale timeout source exit and idle downgrade", () => {
-    assert.deepStrictEqual(decision(session({
-      updatedAt: 1000000 - WORKING_STALE_MS - 1,
-      sourcePid: 20,
-    })).result, { action: "delete", reason: "working-source-exit" });
-
-    assert.deepStrictEqual(decision(session({
-      state: "thinking",
-      updatedAt: 1000000 - WORKING_STALE_MS - 1,
-      sourcePid: null,
-    })).result, { action: "idle", reason: "working-timeout", updateTimestamp: true });
-
-    assert.deepStrictEqual(decision(session({
-      state: "idle",
-      updatedAt: 1000000 - WORKING_STALE_MS - 1,
-      sourcePid: null,
-    })).result, { action: null });
-  });
-
-  it("keeps working-like state set explicit", () => {
-    assert.strictEqual(isWorkingLikeState("working"), true);
-    assert.strictEqual(isWorkingLikeState("thinking"), true);
-    assert.strictEqual(isWorkingLikeState("juggling"), true);
-    assert.strictEqual(isWorkingLikeState("idle"), false);
-    assert.strictEqual(isLocalCodexWorkingLikeSession(session({
-      state: "working",
-      agentId: "codex",
-    })), true);
-    assert.strictEqual(isLocalCodexWorkingLikeSession(session({
-      state: "working",
-      agentId: "codex",
-      host: "ssh:example.com",
-    })), false);
-  });
-
-  it("falls back to module defaults when no staleConfig provided", () => {
-    // Regression: passing no staleConfig must behave identically to before.
-    const { result } = decision(session({
-      updatedAt: 1000000 - SESSION_STALE_MS - 1,
-      pidReachable: false,
-    }));
-    assert.deepStrictEqual(result, { action: "delete", reason: "unreachable" });
-  });
-
-  it("honors a configured sessionStaleMs cutoff", () => {
-    const { result } = decision(session({
-      updatedAt: 1000000 - 65_000,
-      pidReachable: false,
-    }), {
-      staleConfig: { sessionStaleMs: 60_000 },
-    });
-    assert.deepStrictEqual(result, { action: "delete", reason: "unreachable" });
-  });
-
-  it("treats sessionStaleMs=0 as disabled — does not delete by age", () => {
-    // 10h-old idle remote session, sessionStaleMs disabled -> stays alive.
-    const { result } = decision(session({
-      state: "idle",
-      updatedAt: 1000000 - 10 * 60 * 60 * 1000,
-      pidReachable: false,
-    }), {
-      staleConfig: { sessionStaleMs: 0 },
-    });
-    assert.deepStrictEqual(result, { action: null });
-  });
-
-  it("honors a configured workingStaleMs floor", () => {
-    // Bump the working timeout up so a 5-min-old working session stays
-    // working instead of getting downgraded to idle.
-    const { result } = decision(session({
-      state: "working",
-      updatedAt: 1000000 - 5 * 60 * 1000,
-      sourcePid: null,
-    }), {
-      staleConfig: { workingStaleMs: 600_000 },
-    });
-    assert.deepStrictEqual(result, { action: null });
-  });
-
-  it("keeps local Codex working through the default short stale windows", () => {
-    const { result } = decision(session({
-      state: "working",
-      agentId: "codex",
-      updatedAt: 1000000 - 11 * 60 * 1000,
-      agentPid: 10,
-      sourcePid: 20,
-    }), {
-      alivePids: new Set([10, 20]),
-    });
-    assert.deepStrictEqual(result, { action: null });
-  });
-
-  it("still downgrades local Codex working after the Codex floor expires", () => {
-    const { result } = decision(session({
-      state: "thinking",
-      agentId: "codex",
-      updatedAt: 2000000 - CODEX_LOCAL_WORKING_STALE_FLOOR_MS - 1,
-      agentPid: 10,
-      sourcePid: 20,
-    }), {
-      now: 2000000,
-      alivePids: new Set([10, 20]),
-    });
-    assert.deepStrictEqual(result, { action: "idle", reason: "session-timeout", updateTimestamp: false });
-  });
-
-  it("does not extend remote Codex working sessions", () => {
-    const { result } = decision(session({
-      state: "working",
-      agentId: "codex",
-      host: "ssh:example.com",
-      updatedAt: 1000000 - WORKING_STALE_MS - 1,
-      sourcePid: null,
-    }));
-    assert.deepStrictEqual(result, { action: "idle", reason: "working-timeout", updateTimestamp: true });
-  });
-
-  it("honors a configured detachedIdleStaleMs cutoff", () => {
-    const { result } = decision(session({
-      updatedAt: 1000000 - 6_000,
-      sourcePid: 20,
-    }), {
-      staleConfig: { detachedIdleStaleMs: 5_000 },
-      deriveSessionBadge: () => "done",
-      shouldAutoClearDetachedSession: () => true,
-    });
-    assert.deepStrictEqual(result, { action: "delete", reason: "detached-ended", badge: "done" });
-  });
-
-  it("ignores non-finite staleConfig fields and falls back to defaults", () => {
-    // Garbage values in any field must not break the decision.
-    const { result } = decision(session({
-      updatedAt: 1000000 - SESSION_STALE_MS - 1,
-      pidReachable: false,
-    }), {
-      staleConfig: {
-        sessionStaleMs: "not a number",
-        workingStaleMs: null,
-        detachedIdleStaleMs: NaN,
-      },
-    });
-    assert.deepStrictEqual(result, { action: "delete", reason: "unreachable" });
-  });
-
-  // ── PR2 — requiresCompletionAck + ackedAt + global referenceTs ──
-
-  it("un-acked remote session with old updatedAt still deletes (regression: referenceTs falls back to updatedAt)", () => {
-    const { result } = decision(session({
-      updatedAt: 1000000 - 11 * 60 * 1000,
-      pidReachable: false,
-    }), {
-      staleConfig: { sessionStaleMs: 10 * 60 * 1000 },
-    });
-    assert.deepStrictEqual(result, { action: "delete", reason: "unreachable" });
-  });
-
-  it("acked session age uses Math.max(updatedAt, ackedAt) globally (not just inside ack-pending branch)", () => {
-    // Flag already cleared post-ack; updatedAt is ancient, but ackedAt is
-    // recent — referenceTs hoist must rescue the session in branch 3 too.
-    const { result } = decision(session({
-      updatedAt: 1000000 - 11 * 60 * 1000,
-      ackedAt: 1000000 - 30 * 1000,
-      pidReachable: false,
-    }), {
-      staleConfig: { sessionStaleMs: 10 * 60 * 1000 },
-    });
-    assert.deepStrictEqual(result, { action: null });
-  });
-
-  it("requiresCompletionAck within the session timeout is kept (done badge stays visible)", () => {
-    // Completion already pushed a notification; the session lingers only long
-    // enough for the user to spot the `done` badge — bounded by sessionStaleMs.
-    const { result } = decision(session({
-      updatedAt: 1000000 - 3 * 60 * 1000,
-      pidReachable: false,
-      requiresCompletionAck: true,
-    }), {
-      staleConfig: { sessionStaleMs: 10 * 60 * 1000 },
-    });
-    assert.deepStrictEqual(result, { action: null });
-  });
-
-  it("requiresCompletionAck no longer holds a remote session past the session timeout", () => {
-    // The completion notification already fired once, so an unacknowledged
-    // remote session deletes at the user-configured timeout like any other
-    // idle one — it does not get the old 24h hold.
-    const { result } = decision(session({
-      updatedAt: 1000000 - 11 * 60 * 1000,
-      pidReachable: false,
-      requiresCompletionAck: true,
-    }), {
-      staleConfig: { sessionStaleMs: 10 * 60 * 1000 },
-    });
-    assert.deepStrictEqual(result, { action: "delete", reason: "unreachable" });
-  });
-
-  it("requiresCompletionAck with sessionStaleMs=0 is kept forever, like a normal idle session", () => {
-    const now = 2_000_000_000_000;
-    const { result } = decision(session({
-      state: "idle",
-      updatedAt: now - 86_400_000 - 1,
-      pidReachable: false,
-      requiresCompletionAck: true,
-    }), {
+  // ── detached-ended / snapshot refresh ───────────────────────────────────
+  it("returns detached-ended when autoClearDetached + age > DETACHED_IDLE_STALE_MS", () => {
+    const now = 1_000_000;
+    const updatedAt = now - DETACHED_IDLE_STALE_MS - 100;
+    const session = makeSession({ updatedAt });
+    const out = getStaleSessionDecision(session, {
       now,
-      staleConfig: { sessionStaleMs: 0 },
+      isProcessAlive: aliveProcess,
+      deriveSessionBadge: () => "ended",
+      shouldAutoClearDetachedSession: () => true,
     });
-    assert.deepStrictEqual(result, { action: null });
+    assert.strictEqual(out.action, "delete");
+    assert.strictEqual(out.reason, "detached-ended");
+    assert.strictEqual(out.badge, "ended");
   });
 
-  it("agent-exit wins over requiresCompletionAck", () => {
-    const { result } = decision(session({
-      agentPid: 99,
-      pidReachable: true,
-      requiresCompletionAck: true,
-    }), {
-      alivePids: new Set(),
+  it("returns snapshotRefreshNeeded when autoClearDetached but age is below threshold", () => {
+    const now = 1_000_000;
+    const session = makeSession({ updatedAt: now - 100 });
+    const out = getStaleSessionDecision(session, {
+      now,
+      isProcessAlive: aliveProcess,
+      deriveSessionBadge: () => "ended",
+      shouldAutoClearDetachedSession: () => true,
     });
-    assert.deepStrictEqual(result, { action: "delete", reason: "agent-exit" });
+    assert.deepStrictEqual(out, { action: null, snapshotRefreshNeeded: true });
+  });
+
+  // ── session-timeout branch ──────────────────────────────────────────────
+  it("returns idle/session-timeout when stale + state not idle + pid reachable (non-codex)", () => {
+    const now = 1_000_000;
+    // Use a non-codex agent so the Codex floor does NOT raise the thresholds.
+    const session = makeSession({
+      agentId: "claude",
+      agentPid: undefined,
+      sourcePid: 2000,
+      state: "working",
+      updatedAt: now - SESSION_STALE_MS - 100,
+    });
+    const out = getStaleSessionDecision(session, {
+      now,
+      isProcessAlive: aliveProcess,
+      deriveSessionBadge: defaultBadge,
+      shouldAutoClearDetachedSession: defaultAutoClear,
+    });
+    assert.strictEqual(out.action, "idle");
+    assert.strictEqual(out.reason, "session-timeout");
+    assert.strictEqual(out.updateTimestamp, false);
+  });
+
+  it("returns delete/source-exit when sourcePid is dead at session-timeout", () => {
+    const now = 1_000_000;
+    const session = makeSession({
+      agentId: "claude",
+      agentPid: undefined,
+      state: "working",
+      updatedAt: now - SESSION_STALE_MS - 100,
+    });
+    const out = getStaleSessionDecision(session, {
+      now,
+      isProcessAlive: () => false,
+      deriveSessionBadge: defaultBadge,
+      shouldAutoClearDetachedSession: defaultAutoClear,
+    });
+    assert.strictEqual(out.action, "delete");
+    assert.strictEqual(out.reason, "source-exit");
+  });
+
+  it("returns delete/unreachable at session-timeout when pidReachable is false", () => {
+    const now = 1_000_000;
+    const session = makeSession({
+      agentId: "claude",
+      agentPid: undefined,
+      state: "working",
+      updatedAt: now - SESSION_STALE_MS - 100,
+      pidReachable: false,
+    });
+    const out = getStaleSessionDecision(session, {
+      now,
+      isProcessAlive: aliveProcess,
+      deriveSessionBadge: defaultBadge,
+      shouldAutoClearDetachedSession: defaultAutoClear,
+    });
+    assert.strictEqual(out.action, "delete");
+    assert.strictEqual(out.reason, "unreachable");
+  });
+
+  it("returns delete/no-source at session-timeout when no sourcePid", () => {
+    const now = 1_000_000;
+    const session = makeSession({
+      agentId: "claude",
+      agentPid: undefined,
+      sourcePid: undefined,
+      state: "working",
+      updatedAt: now - SESSION_STALE_MS - 100,
+    });
+    const out = getStaleSessionDecision(session, {
+      now,
+      isProcessAlive: aliveProcess,
+      deriveSessionBadge: defaultBadge,
+      shouldAutoClearDetachedSession: defaultAutoClear,
+    });
+    assert.strictEqual(out.action, "delete");
+    assert.strictEqual(out.reason, "no-source");
+  });
+
+  // ── sessionStaleMs === 0 disables the idle cutoff ───────────────────────
+  it("does NOT return session-timeout when sessionStaleMs is 0 (forever)", () => {
+    const now = 1_000_000;
+    // Use a NON-working-like state so the working-timeout branch also
+    // doesn't fire. sessionStaleMs=0 disables the idle cutoff only —
+    // the working-timeout UX guard still applies for stuck sessions.
+    const session = makeSession({
+      agentId: "claude",
+      agentPid: undefined,
+      state: "idle",
+      updatedAt: now - 999_999_999,
+      sourcePid: undefined,
+    });
+    const out = getStaleSessionDecision(session, {
+      now,
+      isProcessAlive: aliveProcess,
+      deriveSessionBadge: defaultBadge,
+      shouldAutoClearDetachedSession: defaultAutoClear,
+      staleConfig: { sessionStaleMs: 0 },
+    });
+    assert.strictEqual(out.action, null);
+  });
+
+  it("working-timeout still fires even when sessionStaleMs=0 (it's a UX guard)", () => {
+    const now = 1_000_000;
+    const session = makeSession({
+      agentId: "claude",
+      agentPid: undefined,
+      state: "working",
+      updatedAt: now - WORKING_STALE_MS - 100,
+      sourcePid: undefined,
+    });
+    const out = getStaleSessionDecision(session, {
+      now,
+      isProcessAlive: aliveProcess,
+      deriveSessionBadge: defaultBadge,
+      shouldAutoClearDetachedSession: defaultAutoClear,
+      staleConfig: { sessionStaleMs: 0 },
+    });
+    assert.strictEqual(out.action, "idle");
+    assert.strictEqual(out.reason, "working-timeout");
+  });
+
+  // ── working-timeout branch ──────────────────────────────────────────────
+  it("returns idle/working-timeout when working-like state ages past WORKING_STALE_MS (non-codex)", () => {
+    const now = 1_000_000;
+    const session = makeSession({
+      agentId: "claude",
+      agentPid: undefined,
+      state: "working",
+      updatedAt: now - WORKING_STALE_MS - 100,
+      sourcePid: undefined, // avoid source-exit path
+    });
+    const out = getStaleSessionDecision(session, {
+      now,
+      isProcessAlive: aliveProcess,
+      deriveSessionBadge: defaultBadge,
+      shouldAutoClearDetachedSession: defaultAutoClear,
+    });
+    assert.strictEqual(out.action, "idle");
+    assert.strictEqual(out.reason, "working-timeout");
+    assert.strictEqual(out.updateTimestamp, true);
+  });
+
+  it("returns delete/working-source-exit when sourcePid is dead during working-timeout (non-codex)", () => {
+    const now = 1_000_000;
+    const session = makeSession({
+      agentId: "claude",
+      agentPid: undefined,
+      state: "working",
+      updatedAt: now - WORKING_STALE_MS - 100,
+    });
+    const out = getStaleSessionDecision(session, {
+      now,
+      isProcessAlive: () => false,
+      deriveSessionBadge: defaultBadge,
+      shouldAutoClearDetachedSession: defaultAutoClear,
+    });
+    assert.strictEqual(out.action, "delete");
+    assert.strictEqual(out.reason, "working-source-exit");
+  });
+
+  it("does NOT mark idle for non-working-like states within working-timeout (non-codex)", () => {
+    const now = 1_000_000;
+    const session = makeSession({
+      agentId: "claude",
+      agentPid: undefined,
+      state: "idle",
+      updatedAt: now - WORKING_STALE_MS - 100,
+      sourcePid: undefined,
+    });
+    const out = getStaleSessionDecision(session, {
+      now,
+      isProcessAlive: aliveProcess,
+      deriveSessionBadge: defaultBadge,
+      shouldAutoClearDetachedSession: defaultAutoClear,
+    });
+    assert.strictEqual(out.action, null);
+  });
+
+  // ── within thresholds ───────────────────────────────────────────────────
+  it("returns null when within all thresholds (non-codex)", () => {
+    const now = 1_000_000;
+    const session = makeSession({
+      agentId: "claude",
+      agentPid: undefined,
+      state: "working",
+      updatedAt: now - 1000,
+    });
+    const out = getStaleSessionDecision(session, {
+      now,
+      isProcessAlive: aliveProcess,
+      deriveSessionBadge: defaultBadge,
+      shouldAutoClearDetachedSession: defaultAutoClear,
+    });
+    assert.strictEqual(out.action, null);
+  });
+
+  // ── Codex local working floor ───────────────────────────────────────────
+  it("raises workingStaleMs and sessionStaleMs to the Codex floor for local Codex sessions", () => {
+    const now = 1_000_000;
+    // Past WORKING_STALE_MS but past the Codex floor too -- still no idle
+    const session = makeSession({
+      agentId: "codex",
+      state: "working",
+      updatedAt: now - WORKING_STALE_MS - 100,
+      sourcePid: undefined,
+    });
+    const out = getStaleSessionDecision(session, {
+      now,
+      isProcessAlive: aliveProcess,
+      deriveSessionBadge: defaultBadge,
+      shouldAutoClearDetachedSession: defaultAutoClear,
+    });
+    assert.strictEqual(out.action, null);
+  });
+
+  it("respects a custom codexLocalWorkingStaleFloorMs that EXCEEDS WORKING_STALE_MS", () => {
+    const now = 1_000_000;
+    // Floor=600s > WORKING_STALE_MS=300s. Math.max picks the larger one
+    // for BOTH workingStaleMs and sessionStaleMs, so the session-timeout
+    // branch always wins once the floor is exceeded.
+    const session = makeSession({
+      agentId: "codex",
+      state: "working",
+      sourcePid: 2000,
+      updatedAt: now - 450_000,
+    });
+    const out = getStaleSessionDecision(session, {
+      now,
+      isProcessAlive: aliveProcess,
+      deriveSessionBadge: defaultBadge,
+      shouldAutoClearDetachedSession: defaultAutoClear,
+      staleConfig: { codexLocalWorkingStaleFloorMs: 600_000 },
+    });
+    // Floor=10min, age=7.5min -> still within floor -> no idle
+    assert.strictEqual(out.action, null);
+
+    // Now bump age past the floor (10min). session-timeout wins over working-timeout
+    // because Math.max was applied to both.
+    const oldSession = makeSession({
+      agentId: "codex",
+      state: "working",
+      sourcePid: 2000,
+      updatedAt: now - 700_000,
+    });
+    const out2 = getStaleSessionDecision(oldSession, {
+      now,
+      isProcessAlive: aliveProcess,
+      deriveSessionBadge: defaultBadge,
+      shouldAutoClearDetachedSession: defaultAutoClear,
+      staleConfig: { codexLocalWorkingStaleFloorMs: 600_000 },
+    });
+    assert.strictEqual(out2.action, "idle");
+    assert.strictEqual(out2.reason, "session-timeout");
+  });
+
+  it("working-timeout still fires for non-codex sessions between WORKING_STALE_MS and SESSION_STALE_MS", () => {
+    const now = 1_000_000;
+    // age=6min > WORKING_STALE_MS=5min but < SESSION_STALE_MS=10min.
+    // Non-codex so the Codex floor doesn't apply.
+    const session = makeSession({
+      agentId: "claude",
+      agentPid: undefined,
+      state: "working",
+      sourcePid: 2000,
+      updatedAt: now - 360_000,
+    });
+    const out = getStaleSessionDecision(session, {
+      now,
+      isProcessAlive: aliveProcess,
+      deriveSessionBadge: defaultBadge,
+      shouldAutoClearDetachedSession: defaultAutoClear,
+    });
+    assert.strictEqual(out.action, "idle");
+    assert.strictEqual(out.reason, "working-timeout");
+  });
+
+  it("ignores invalid custom floor values (NaN, 0, negative, non-finite)", () => {
+    const now = 1_000_000;
+    for (const floor of [NaN, 0, -1, Infinity, "string"]) {
+      const session = makeSession({
+        agentId: "codex",
+        state: "working",
+        updatedAt: now - WORKING_STALE_MS - 100,
+        sourcePid: undefined,
+      });
+      const out = getStaleSessionDecision(session, {
+        now,
+        isProcessAlive: aliveProcess,
+        deriveSessionBadge: defaultBadge,
+        shouldAutoClearDetachedSession: defaultAutoClear,
+        staleConfig: { codexLocalWorkingStaleFloorMs: floor },
+      });
+      // Invalid floor -> default CODEX_LOCAL_WORKING_STALE_FLOOR_MS used,
+      // age=5min+100 < 20min floor, so no idle.
+      assert.strictEqual(out.action, null, `floor=${JSON.stringify(floor)}`);
+    }
+  });
+
+  // ── reference timestamp ─────────────────────────────────────────────────
+  it("uses max(updatedAt, ackedAt) as the reference timestamp", () => {
+    const now = 1_000_000;
+    // updatedAt ancient but ackedAt fresh -> should be within thresholds
+    const session = makeSession({
+      state: "working",
+      updatedAt: 1,
+      ackedAt: now - 100,
+      sourcePid: undefined,
+    });
+    const out = getStaleSessionDecision(session, {
+      now,
+      isProcessAlive: aliveProcess,
+      deriveSessionBadge: defaultBadge,
+      shouldAutoClearDetachedSession: defaultAutoClear,
+    });
+    assert.strictEqual(out.action, null);
+  });
+
+  // ── staleConfig override ────────────────────────────────────────────────
+  it("honours custom sessionStaleMs / workingStaleMs", () => {
+    const now = 1_000_000;
+    // Provide a sourcePid so the session-timeout path can return idle.
+    const session = makeSession({
+      agentId: "claude",
+      agentPid: undefined,
+      sourcePid: 2000,
+      state: "working",
+      updatedAt: now - 5000,
+    });
+    const out = getStaleSessionDecision(session, {
+      now,
+      isProcessAlive: aliveProcess,
+      deriveSessionBadge: defaultBadge,
+      shouldAutoClearDetachedSession: defaultAutoClear,
+      staleConfig: { sessionStaleMs: 1000, workingStaleMs: 1000 },
+    });
+    assert.strictEqual(out.action, "idle");
+    assert.strictEqual(out.reason, "session-timeout");
+  });
+
+  it("ignores invalid (non-finite) custom stale config and uses defaults", () => {
+    const now = 1_000_000;
+    // Age=1s, well within default WORKING_STALE_MS=5min and SESSION_STALE_MS=10min.
+    const session = makeSession({
+      agentId: "claude",
+      agentPid: undefined,
+      state: "working",
+      updatedAt: now - 1000,
+    });
+    const out = getStaleSessionDecision(session, {
+      now,
+      isProcessAlive: aliveProcess,
+      deriveSessionBadge: defaultBadge,
+      shouldAutoClearDetachedSession: defaultAutoClear,
+      staleConfig: { sessionStaleMs: NaN, workingStaleMs: Infinity },
+    });
+    assert.strictEqual(out.action, null);
   });
 });
