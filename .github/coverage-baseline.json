@@ -1,6 +1,8 @@
 {
-  "lines": 86,
-  "branches": 74,
-  "functions": 84,
-  "updatedAt": "2026-09-04T05:00:00.000Z"
+  "lines": 86.73,
+  "branches": 74.53,
+  "functions": 84.24,
+  "updatedAt": "2026-09-04T16:30:00.000Z",
+  "regressionTolerancePp": 2,
+  "source": "test/run-tests.js --coverage"
 }
