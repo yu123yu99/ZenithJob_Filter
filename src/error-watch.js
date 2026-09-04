@@ -29,11 +29,23 @@ function clawdLogsDir() {
 }
 
 function crashLogPath() {
+  // Test isolation hook: when CLAWD_CRASH_LOG_PATH is set (typically
+  // by the test runner), route all crash writes to that path instead of
+  // the real ~/.clawd/logs/crash-reports.jsonl. Production code never
+  // sets this — it only escapes via the env to keep multi-process test
+  // runs from racing on the shared user-level log file.
+  if (process.env.CLAWD_CRASH_LOG_PATH) {
+    return process.env.CLAWD_CRASH_LOG_PATH;
+  }
   return path.join(clawdLogsDir(), CRASH_LOG_FILE);
 }
 
 function ensureCrashDir() {
-  const dir = clawdLogsDir();
+  // When the crash path is overridden (tests), the directory component
+  // is created lazily by appendFileSync's parent-dir semantics; but the
+  // mkdir guard still keeps callers safe in production.
+  const target = crashLogPath();
+  const dir = path.dirname(target);
   try {
     if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
   } catch {}
