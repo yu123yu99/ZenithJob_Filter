@@ -113,3 +113,6 @@ scripts/*
 
 # Cursor local config (MCP, rules from omc setup)
 .cursor/
+
+# Local commit-message drafts (used with git commit -F)
+/COMMIT_EDITMSG
