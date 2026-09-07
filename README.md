@@ -325,8 +325,8 @@ npm run install:hermes-plugin
 
 | 指标 | 数值 |
 |------|------|
-| 总测试数 | 3946 |
-| 通过数 | 3941 |
+| 总测试数 | 4297 |
+| 通过数 | 4292 |
 | 跳过数 | 5 |
 | 覆盖率 | Lines 86% / Branches 74% / Functions 84% |
 | CI 回归门槛 | 2pp（任一指标下降超过 2% → CI 失败） |
@@ -336,9 +336,12 @@ npm run install:hermes-plugin
 | 阶段 | 内容 |
 |------|------|
 | `check:syntax` | 所有 .js/.mjs 语法检查（不含 lint） |
-| `test:coverage` | 3936 个单元测试 + per-file 覆盖率门槛（lines 80% / branches 65% / functions 75%） |
+| `test:coverage` | 4297 个单元测试 + per-file 覆盖率门槛（lines 80% / branches 65% / functions 75%） |
 | `check-coverage-regression.js` | 对比 `.github/coverage-baseline.json`，任何指标下降超过 2pp → CI 失败 |
+| `npm audit --omit=dev` | 生产依赖树漏洞审计，发现任何漏洞 → CI 失败（dev 依赖不计入门槛） |
 | test artifacts | `test.log` + `coverage-report.txt` 持久化 14 天 |
+| `build` | test 通过后按 Windows / macOS / Linux 矩阵构建安装包并上传 artifacts（PR 不触发） |
+| `release` | 推送 `v*` tag 时触发，将三平台构建产物汇总为 GitHub **draft release** |
 
 覆盖率基准（baseline）保存在 `.github/coverage-baseline.json`，更新方式：
 ```bash
@@ -387,7 +390,7 @@ renderer.js (Electron 渲染进程)
 pwa/app.js (移动端 PWA)
 └── ConnectionManager          _startHeartbeat / _stopHeartbeat (clawd-ping/pong)
 
-test/                        3936 个单元测试
+test/                        4297 个单元测试
 ├── *.test.js               各模块独立测试
 └── run-tests.js            统一入口（--coverage 支持）
 ```
@@ -561,6 +564,17 @@ npm run build:all
 ```
 *   *注意*：在打包时，需要将 `win.artifactName` 保留 `${arch}` 占位符，且 `nsis.buildUniversalInstaller` 须设为 `false`，以产出干净、无冲突的架构专属二进制文件。
 *   在生成发布物时，若要编辑任何内置图标、图片或音频素材，请严格先将源文件复制到 `assets/source/` 进行编辑留档，严禁直接在运行素材上原地覆写来源不明的数据。
+
+#### Tag 驱动的自动发版（CI）
+
+正式发包不需要手动跑上面的构建命令——推送 `v*` 形式的 tag 即可触发 `.github/workflows/build.yml` 的完整流水线：
+
+```bash
+npm version 0.9.0          # bump package.json 并自动创建 tag
+git push origin main --follow-tags
+```
+
+CI 会依次完成：test job（语法检查 → 全量测试 + 覆盖率回归门禁 → 生产依赖审计）→ 三平台构建（Windows x64/ARM64、macOS x64/ARM64、Linux x64）→ 将构建产物汇总为 **GitHub draft release**。tag 名含 `-`（如 `v0.9.0-rc.2`）时 draft 自动标记为 prerelease，正式 tag（如 `v0.9.0`）则为普通版本。冒烟验证通过后手动 publish draft 即可。
 
 
 ---
